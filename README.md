@@ -28,20 +28,35 @@ The screen is a grid of metric boxes, each with a bar-history graph, above a scr
 ```sh
 git clone https://github.com/rtriunfo/lmon.git
 cd lmon
-mkdir -p ~/.local/bin
-cp lmon ~/.local/bin/lmon
-chmod +x ~/.local/bin/lmon
+./install.sh
 ```
 
 The repository is private, so cloning needs GitHub access: run `gh auth login` first, or use `gh repo clone rtriunfo/lmon`.
 
-Make sure `~/.local/bin` is on your `PATH`. Most distributions add it automatically; otherwise add this line to `~/.bashrc` or `~/.zshrc`:
+`install.sh` checks for Python 3.8 or newer, test-runs the new copy, then installs it as `~/.local/bin/lmon`. It warns if that folder isn't on your `PATH`; most distributions add it automatically, otherwise add this line to `~/.bashrc` or `~/.zshrc`:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-To update, run `git pull` in the clone and copy the file again.
+### Update
+
+```sh
+cd lmon
+./install.sh --pull     # git pull, then install the new version
+```
+
+This is the same as running `git pull` and then `./install.sh`. The script reports the change, for example `updated lmon 1.0.0 (c001ea8) -> lmon 1.1.0 (4f2a9e1)`, or says the version is already installed. A running lmon keeps working while it updates; restart it to get the new version.
+
+### Install options
+
+| Option | Effect |
+|---|---|
+| `--pull` | Run `git pull --ff-only` in the clone before installing |
+| `--dir DIR` | Install into `DIR` instead of `~/.local/bin` (or set `LMON_DIR`) |
+| `--uninstall` | Remove the installed `lmon` |
+
+To check what is installed, run `lmon --version`. It prints the version and the git commit it was installed from, for example `lmon 1.0.0 (c001ea8)`. A `-dirty` suffix means the clone had uncommitted changes to `lmon` when it was installed.
 
 ## Usage
 
@@ -51,6 +66,7 @@ lmon --interval 2000    # sample every 2 s instead of every 1 s
 lmon --panels cpu,gpu,ram,net,tx   # choose the panels and their order
 lmon --list-panels      # list the panels found on this machine, with their sources
 lmon --dump 54x30       # print one 54x30 frame as plain text and exit
+lmon --version          # print the installed version
 ```
 
 | Flag | Effect |
@@ -59,6 +75,7 @@ lmon --dump 54x30       # print one 54x30 frame as plain text and exit
 | `--panels a,b,c` | Show exactly these panels in this order, ignoring the usual priority and cap. Also works with `--dump`. |
 | `--list-panels` | Print the detected panels with their ids and data sources, then exit |
 | `--dump WxH` | Take two samples 1 s apart, print one frame at W columns by H rows, then exit. Useful for testing and for scripts. |
+| `--version` | Print the version (and the git commit when installed with `install.sh`), then exit |
 
 ### Keys
 
@@ -118,3 +135,19 @@ The process table lists every process with PID, name and arguments, CPU % and me
 - Sampling uses under 2% of one core at the default 1 s interval. Most of that is the kernel producing `/proc/<pid>/stat` for the process table.
 - A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for sources at start-up, so restart it to pick up new hardware or a media server started later.
 - The design and data sources are described in detail in [lmon-spec.md](lmon-spec.md).
+
+## Versioning
+
+lmon follows [semantic versioning](https://semver.org). The version lives in the `VERSION` line near the top of `lmon`, and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release is a git tag such as `v1.0.0`.
+
+To release a new version:
+
+1. Bump `VERSION` in `lmon`: the patch number for fixes, the minor number for new features, the major number for changes that break existing use.
+2. Add a section for it at the top of `CHANGELOG.md`.
+3. Commit, tag and push:
+
+   ```sh
+   git commit -am "Release 1.1.0"
+   git tag -a v1.1.0 -m "lmon 1.1.0"
+   git push --follow-tags
+   ```

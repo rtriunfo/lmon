@@ -307,6 +307,8 @@ fixed panel list and order, using the ids from the panel table (also applies to 
 print the detected panels with their ids and source paths and exit
 --interval MS
 starting sample interval, clamped to 250–5000
+--version
+print lmon <VERSION>, plus (<commit>) when installed by install.sh, and exit
 Testing: --dump is the main test hook. The live mode needs a real terminal, and terminal monitors started from a script can hang instead of exiting. Check these renders on each target machine:
 • lmon --dump 54x50 (portrait phone): 4 boxes per row, readable titles
 • lmon --dump 38x34 (narrow): 2 boxes per row, panel cap of 8
@@ -314,7 +316,7 @@ Testing: --dump is the main test hook. The live mode needs a real terminal, and 
 • lmon --list-panels: every expected GPU and sensor panel is listed, and missing ones are absent, not zero
 • On an NVIDIA machine, --dump shows real GPU values (not empty bars), so the dump waits up to 2 s for the first GPU result
 • On a GPU machine, run a GPU load (for example glxgears or a CUDA job) and confirm the GPU % and GPU W bars rise within 2 samples.
-Install: copy the file to ~/.local/bin/lmon and chmod +x it. Make sure ~/.local/bin is on PATH. No root and no packages are needed. NVIDIA panels use the driver's own libnvidia-ml.so.1, or its nvidia-smi as a fallback.
+Install: run ./install.sh from the git checkout (./install.sh --pull to update). It checks the Python version, writes the git commit into the BUILD line of the copy, smoke-tests it with --version and --dump, then atomically replaces ~/.local/bin/lmon. Copying the file to ~/.local/bin/lmon and running chmod +x also works. Make sure ~/.local/bin is on PATH. No root and no packages are needed. NVIDIA panels use the driver's own libnvidia-ml.so.1, or its nvidia-smi as a fallback.
 Acceptance criteria
 A build is done when every item below holds on the target machine.
 [ ] Runs as a normal user with only the Python standard library (plus the NVIDIA driver's NVML or nvidia-smi on NVIDIA machines).

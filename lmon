@@ -14,6 +14,9 @@ import sys
 import threading
 import time
 
+VERSION = '1.0.0'
+BUILD = ''  # set to the git commit by install.sh; empty when run from a checkout
+
 HIST = 400
 CLK_TCK = os.sysconf('SC_CLK_TCK')
 PAGE = os.sysconf('SC_PAGE_SIZE')
@@ -1380,12 +1383,13 @@ def live(scr, app):
         dirty = True
 
 
-USAGE = '''usage: lmon [--interval MS] [--panels a,b,c] [--list-panels] [--dump WxH]
+USAGE = '''usage: lmon [--interval MS] [--panels a,b,c] [--list-panels] [--dump WxH] [--version]
 
   --interval MS   starting sample interval (250-5000, default 1000)
   --panels a,b,c  fixed panel list and order (ids: %s, net, disk)
   --list-panels   print the detected panels with their sources and exit
   --dump WxH      sample twice 1 s apart, print one frame as plain text and exit
+  --version       print the version and exit
 ''' % ', '.join(PANEL_IDS)
 
 
@@ -1421,6 +1425,9 @@ def main(argv):
                 return 2
         elif a == '--list-panels':
             listp = True
+        elif a == '--version':
+            print('lmon %s%s' % (VERSION, ' (%s)' % BUILD if BUILD else ''))
+            return 0
         elif a in ('-h', '--help'):
             sys.stdout.write(USAGE)
             return 0
