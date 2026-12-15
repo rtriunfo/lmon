@@ -1,0 +1,1462 @@
+#!/usr/bin/env python3
+"""lmon - portable, phone-friendly Linux system monitor.
+
+Single file, Python 3.8+ standard library only. Built from lmon-spec.md.
+"""
+import collections
+import ctypes
+import curses
+import locale
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+HIST = 400
+CLK_TCK = os.sysconf('SC_CLK_TCK')
+PAGE = os.sysconf('SC_PAGE_SIZE')
+NCPU = os.cpu_count() or 1
+DASH = '–'  # –
+ELL = '…'   # …
+PARTS = '▁▂▃▄▅▆▇'  # ▁▂▃▄▅▆▇
+FULL = '█'  # █
+
+
+# ---------------------------------------------------------------- helpers
+
+def rdb(path, size=65536):
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            return os.read(fd, size)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+
+
+def rd(path):
+    b = rdb(path)
+    return None if b is None else b.decode('utf-8', 'replace')
+
+
+def rnum(path):
+    s = rd(path)
+    if s is None:
+        return None
+    s = s.strip()
+    try:
+        return int(s)
+    except ValueError:
+        try:
+            return float(s)
+        except ValueError:
+            return None
+
+
+def listdir(path):
+    try:
+        return os.listdir(path)
+    except OSError:
+        return []
+
+
+def which(prog):
+    for d in os.environ.get('PATH', '').split(os.pathsep):
+        p = os.path.join(d, prog)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def fmt_bytes(n):
+    if n is None:
+        return DASH
+    n = float(max(n, 0))
+    i = 0
+    while n >= 1024 and i < 4:
+        n /= 1024
+        i += 1
+    u = 'BKMGT'[i]
+    if i < 3:
+        return '%d%s' % (int(n), u)
+    return '%.1f%s' % (n, u) if n < 99.95 else '%d%s' % (int(n), u)
+
+
+def fmt_watts(w):
+    return '%.1fW' % w if w < 99.95 else '%dW' % round(w)
+
+
+def fmt_pct1(v):
+    """One decimal under 100, integer from 100 up (process CPU% and GPU%)."""
+    return '%.1f' % v if v < 99.95 else '%d' % round(v)
+
+
+def fmt_uptime(s):
+    s = int(s)
+    d, r = divmod(s, 86400)
+    h, r = divmod(r, 3600)
+    return '%dd %dh' % (d, h) if d else '%dh %dm' % (h, r // 60)
+
+
+CTRL = {i: ' ' for i in list(range(32)) + [127]}
+
+
+def clean(s):
+    """Replace control characters (newlines in argv, escapes in comm) with spaces."""
+    return s if s.isprintable() else s.translate(CTRL)
+
+
+def cut(text, width):
+    if width <= 0:
+        return ''
+    return text if len(text) <= width else text[:width - 1] + ELL
+
+
+def hwmon_dirs():
+    names = [n for n in listdir('/sys/class/hwmon') if n.startswith('hwmon')]
+    names.sort(key=lambda n: int(n[5:]) if n[5:].isdigit() else 0)
+    out = []
+    for n in names:
+        p = '/sys/class/hwmon/' + n
+        out.append(((rd(p + '/name') or '').strip(), p))
+    return out
+
+
+def hwmon_inputs(path, prefix):
+    """{label or file stem: input path} for tempN/fanN inputs of one chip."""
+    res = []
+    for f in sorted(listdir(path)):
+        if f.startswith(prefix) and f.endswith('_input'):
+            stem = f[:-6]
+            label = (rd('%s/%s_label' % (path, stem)) or '').strip()
+            res.append((label, stem, '%s/%s' % (path, f)))
+    return res
+
+
+# ---------------------------------------------------------------- GPUs
+
+VIRTUAL = {'0x15ad', '0x1af4', '0x1b36'}
+
+
+class IntelGPU:
+    vendor = 'intel'
+
+    def __init__(self, card, pci):
+        self.pci, self.name, self.prev = pci, None, None
+        self.rc6 = None
+        for p in (card + '/gt/gt0/rc6_residency_ms',
+                  card + '/power/rc6_residency_ms',
+                  card + '/device/tile0/gt0/gtidle/idle_residency_ms'):
+            if rnum(p) is not None:
+                self.rc6 = p
+                break
+        self.act = self.maxf = None
+        for a, m in ((card + '/gt_act_freq_mhz', card + '/gt_max_freq_mhz'),
+                     (card + '/device/tile0/gt0/freq0/act_freq',
+                      card + '/device/tile0/gt0/freq0/max_freq')):
+            if rnum(a) is not None and rnum(m):
+                self.act, self.maxf = a, m
+                break
+        self.source = self.rc6 or self.act
+
+    def ok(self):
+        return bool(self.rc6 or self.act)
+
+    def sample(self, dt):
+        v = {}
+        if self.rc6:
+            r = rnum(self.rc6)
+            if r is None:
+                v['busy'] = None
+            else:
+                b = 0.0
+                if self.prev is not None and dt > 0:
+                    b = 100.0 * (1 - (r - self.prev) / (dt * 1000.0))
+                self.prev = r
+                v['busy'] = min(max(b, 0.0), 100.0)
+        elif self.act:
+            v['mhz'] = rnum(self.act)
+            v['mhz_max'] = rnum(self.maxf)
+        return v
+
+
+class AMDGPU:
+    vendor = 'amd'
+
+    def __init__(self, card, pci):
+        d = card + '/device'
+        self.pci, self.name = pci, None
+        self.busy = d + '/gpu_busy_percent'
+        if rnum(self.busy) is None:
+            self.busy = None
+        self.vu, self.vt = d + '/mem_info_vram_used', d + '/mem_info_vram_total'
+        total = rnum(self.vt)
+        if total is None or rnum(self.vu) is None:
+            self.vu = self.vt = None
+        self.apu = total is not None and total < (2 << 30)
+        self.temp = self.power = self.cap = None
+        for h in sorted(listdir(d + '/hwmon')):
+            hp = '%s/hwmon/%s' % (d, h)
+            for f in ('temp2_input', 'temp1_input'):
+                if rnum(hp + '/' + f) is not None:
+                    self.temp = hp + '/' + f
+                    break
+            for f in ('power1_average', 'power1_input'):
+                if rnum(hp + '/' + f) is not None:
+                    self.power = hp + '/' + f
+                    break
+            if rnum(hp + '/power1_cap'):
+                self.cap = hp + '/power1_cap'
+            break
+        self.source = d
+
+    def ok(self):
+        return bool(self.busy or self.vu or self.temp or self.power)
+
+    def sample(self, dt):
+        v = {}
+        if self.busy:
+            v['busy'] = rnum(self.busy)
+        if self.vu:
+            v['vram_used'], v['vram_total'] = rnum(self.vu), rnum(self.vt)
+        if self.temp:
+            t = rnum(self.temp)
+            v['temp'] = None if t is None else t / 1000.0
+        if self.power:
+            p = rnum(self.power)
+            v['power'] = None if p is None else p / 1e6
+            c = rnum(self.cap) if self.cap else None
+            v['power_lim'] = c / 1e6 if c else None
+        return v
+
+
+class NvUtil(ctypes.Structure):
+    _fields_ = [('gpu', ctypes.c_uint), ('memory', ctypes.c_uint)]
+
+
+class NvMem(ctypes.Structure):
+    _fields_ = [('total', ctypes.c_ulonglong), ('free', ctypes.c_ulonglong),
+                ('used', ctypes.c_ulonglong)]
+
+
+class NvProc(ctypes.Structure):
+    _fields_ = [('pid', ctypes.c_uint), ('usedGpuMemory', ctypes.c_ulonglong),
+                ('gpuInstanceId', ctypes.c_uint), ('computeInstanceId', ctypes.c_uint)]
+
+
+class NVML:
+    """Direct NVML access through ctypes (primary NVIDIA path)."""
+
+    def __init__(self):
+        self.lib = ctypes.CDLL('libnvidia-ml.so.1')
+        if self.lib.nvmlInit_v2() != 0:
+            raise OSError('nvmlInit failed')
+
+    def handle(self, pci):
+        h = ctypes.c_void_p()
+        for bid in (pci, '0000' + pci, pci.upper(), ('0000' + pci).upper()):
+            try:
+                if self.lib.nvmlDeviceGetHandleByPciBusId_v2(bid.encode(), ctypes.byref(h)) == 0:
+                    return h
+            except AttributeError:
+                return None
+        return None
+
+    def name(self, h):
+        buf = ctypes.create_string_buffer(96)
+        if self.lib.nvmlDeviceGetName(h, buf, 96) == 0:
+            return buf.value.decode('utf-8', 'replace')
+        return None
+
+    def sample(self, h):
+        L, v = self.lib, {}
+        u = NvUtil()
+        v['busy'] = u.gpu if L.nvmlDeviceGetUtilizationRates(h, ctypes.byref(u)) == 0 else None
+        m = NvMem()
+        if L.nvmlDeviceGetMemoryInfo(h, ctypes.byref(m)) == 0:
+            v['vram_used'], v['vram_total'] = m.used, m.total
+        t = ctypes.c_uint()
+        v['temp'] = t.value if L.nvmlDeviceGetTemperature(h, 0, ctypes.byref(t)) == 0 else None
+        p = ctypes.c_uint()
+        v['power'] = p.value / 1000.0 if L.nvmlDeviceGetPowerUsage(h, ctypes.byref(p)) == 0 else None
+        lim = ctypes.c_uint()
+        v['power_lim'] = (lim.value / 1000.0
+                          if L.nvmlDeviceGetEnforcedPowerLimit(h, ctypes.byref(lim)) == 0 else None)
+        return v
+
+    def procs(self, h, out):
+        for fname in ('nvmlDeviceGetComputeRunningProcesses_v3', 'nvmlDeviceGetGraphicsRunningProcesses_v3',
+                      'nvmlDeviceGetComputeRunningProcesses_v2', 'nvmlDeviceGetGraphicsRunningProcesses_v2'):
+            fn = getattr(self.lib, fname, None)
+            if fn is None:
+                continue
+            if fname.endswith('_v2') and ('Compute' in fname and self._has_v3c or
+                                          'Graphics' in fname and self._has_v3g):
+                continue
+            n = ctypes.c_uint(0)
+            fn(h, ctypes.byref(n), None)
+            if n.value == 0:
+                continue
+            cnt = ctypes.c_uint(n.value + 8)
+            arr = (NvProc * cnt.value)()
+            if fn(h, ctypes.byref(cnt), arr) == 0:
+                for i in range(cnt.value):
+                    mem = arr[i].usedGpuMemory
+                    if mem < (1 << 62):  # NVML_VALUE_NOT_AVAILABLE is all ones
+                        out[arr[i].pid] = out.get(arr[i].pid, 0) + mem
+
+    @property
+    def _has_v3c(self):
+        return hasattr(self.lib, 'nvmlDeviceGetComputeRunningProcesses_v3')
+
+    @property
+    def _has_v3g(self):
+        return hasattr(self.lib, 'nvmlDeviceGetGraphicsRunningProcesses_v3')
+
+
+class SMI(threading.Thread):
+    """nvidia-smi fallback, polled in the background (at most every 5 s)."""
+    QUERY = ['--query-gpu=pci.bus_id,name,utilization.gpu,memory.used,memory.total,'
+             'temperature.gpu,power.draw,power.limit', '--format=csv,noheader,nounits']
+    APPS = ['--query-compute-apps=pid,used_memory', '--format=csv,noheader,nounits']
+
+    def __init__(self, exe, app):
+        super().__init__(daemon=True)
+        self.exe, self.app = exe, app
+        self.data, self.procs = {}, {}
+        self.ready = threading.Event()
+
+    @staticmethod
+    def num(s):
+        s = s.strip()
+        try:
+            return float(s)
+        except ValueError:
+            return None  # [N/A], [Not Supported]
+
+    def call(self, args):
+        try:
+            r = subprocess.run([self.exe] + args, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=2)
+            return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def poll(self):
+        out = self.call(self.QUERY)
+        if out is not None:
+            data = {}
+            for ln in out.splitlines():
+                f = [x.strip() for x in ln.split(',')]
+                if len(f) < 8:
+                    continue
+                pci = f[0].lower()[-12:]
+                mu, mt = self.num(f[3]), self.num(f[4])
+                data[pci] = {
+                    'name': f[1], 'busy': self.num(f[2]),
+                    'vram_used': mu * 1048576 if mu is not None else None,
+                    'vram_total': mt * 1048576 if mt is not None else None,
+                    'temp': self.num(f[5]), 'power': self.num(f[6]), 'power_lim': self.num(f[7])}
+            self.data = data
+        apps = self.call(self.APPS)
+        if apps is not None:
+            procs = {}
+            for ln in apps.splitlines():
+                f = ln.split(',')
+                if len(f) >= 2 and f[0].strip().isdigit():
+                    m = self.num(f[1])
+                    if m is not None:
+                        pid = int(f[0])
+                        procs[pid] = procs.get(pid, 0) + m * 1048576
+            self.procs = procs
+
+    def run(self):
+        while True:
+            self.poll()
+            self.ready.set()
+            time.sleep(max(5.0, self.app.interval / 1000.0))
+
+
+class NvidiaGPU:
+    vendor = 'nvidia'
+
+    def __init__(self, pci, nvml=None, smi=None):
+        self.pci, self.nvml, self.smi = pci, nvml, smi
+        self.h = nvml.handle(pci) if nvml else None
+        self.name = nvml.name(self.h) if self.h else None
+        self.source = 'NVML' if self.h else 'nvidia-smi'
+
+    def ok(self):
+        return bool(self.h) or self.smi is not None
+
+    def sample(self, dt):
+        if self.h:
+            try:
+                return self.nvml.sample(self.h)
+            except Exception:
+                return {}
+        if self.smi:
+            d = self.smi.data.get(self.pci)
+            if d:
+                if not self.name:
+                    self.name = d.get('name')
+                return dict(d)
+        return {}
+
+
+def detect_gpus():
+    found = {}
+    for n in sorted(listdir('/sys/class/drm')):
+        if not n.startswith('card') or '-' in n or not n[4:].isdigit():
+            continue
+        card = '/sys/class/drm/' + n
+        dev = card + '/device'
+        vendor = (rd(dev + '/vendor') or '').strip().lower()
+        if not vendor or vendor in VIRTUAL:
+            continue
+        pci = os.path.basename(os.path.realpath(dev)).lower()
+        drv = os.path.basename(os.path.realpath(dev + '/driver')) if os.path.exists(dev + '/driver') else ''
+        found.setdefault(pci, (vendor, card, drv))
+    for pci in listdir('/proc/driver/nvidia/gpus'):
+        found.setdefault(pci.lower(), ('0x10de', None, 'nvidia'))
+
+    nvml = smi = None
+    if any(v[0] == '0x10de' and v[2] == 'nvidia' for v in found.values()):
+        try:
+            nvml = NVML()
+        except Exception:
+            nvml = None
+        if nvml is None:
+            exe = which('nvidia-smi')
+            if exe:
+                smi = exe  # thread started by the App, which owns the interval
+    gpus = []
+    for pci in sorted(found):
+        vendor, card, drv = found[pci]
+        g = None
+        if vendor == '0x8086' and card:
+            g = IntelGPU(card, pci)
+        elif vendor == '0x1002' and card and drv == 'amdgpu':
+            g = AMDGPU(card, pci)
+        elif vendor == '0x10de' and drv == 'nvidia' and (nvml or smi):
+            g = NvidiaGPU(pci, nvml, smi)
+        if g is not None and g.ok():
+            gpus.append(g)
+    return gpus, nvml, smi
+
+
+# ---------------------------------------------------------------- sensors
+
+def find_cpu_temp(hw):
+    for chip, wanted in (('coretemp', ['Package id 0']), ('k10temp', ['Tdie', 'Tctl']),
+                         ('zenpower', ['Tdie'])):
+        for name, p in hw:
+            if name != chip:
+                continue
+            temps = {lab: path for lab, _, path in hwmon_inputs(p, 'temp')}
+            for w in wanted:
+                if w in temps and rnum(temps[w]) is not None:
+                    return temps[w], '%s %s' % (chip, w)
+    zones = sorted(listdir('/sys/class/thermal'))
+    for z in zones:
+        if not z.startswith('thermal_zone'):
+            continue
+        zp = '/sys/class/thermal/' + z
+        if (rd(zp + '/type') or '').strip() in ('x86_pkg_temp', 'cpu-thermal', 'cpu_thermal',
+                                                 'cpu0-thermal', 'soc-thermal'):
+            if rnum(zp + '/temp') is not None:
+                return zp + '/temp', zp
+    for name, p in hw:
+        if name == 'acpitz' and rnum(p + '/temp1_input') is not None:
+            return p + '/temp1_input', 'acpitz'
+    return None, None
+
+
+def find_nvme(hw):
+    paths = []
+    for name, p in hw:
+        if name != 'nvme':
+            continue
+        temps = hwmon_inputs(p, 'temp')
+        pick = [path for lab, _, path in temps if lab == 'Composite'] or \
+               [path for _, stem, path in temps if stem == 'temp1']
+        paths += [x for x in pick if rnum(x) is not None]
+    return paths
+
+
+def find_fans(hw):
+    fans = []
+    for name, p in hw:
+        if name in ('amdgpu', 'nouveau', 'radeon'):
+            continue
+        for _, stem, path in hwmon_inputs(p, 'fan'):
+            v = rnum(path)
+            if v and v > 0:
+                mx = rnum('%s/%s_max' % (p, stem))
+                fans.append((path, mx if mx and mx > 0 else None, name))
+    return fans
+
+
+def find_rapl():
+    p = '/sys/class/powercap/intel-rapl:0/energy_uj'
+    if os.path.exists(p) and os.access(p, os.R_OK) and rnum(p) is not None:
+        return p
+    return None
+
+
+def find_batteries():
+    bats = []
+    for n in sorted(listdir('/sys/class/power_supply')):
+        p = '/sys/class/power_supply/' + n
+        if (rd(p + '/type') or '').strip() != 'Battery':
+            continue
+        if (rd(p + '/scope') or '').strip() == 'Device':
+            continue
+        if rnum(p + '/capacity') is None:
+            continue
+        bats.append(p)
+    return bats
+
+
+# ---------------------------------------------------------------- processes
+
+class Procs:
+    def __init__(self):
+        self.prev = {}   # pid -> (starttime, ticks)
+        self.cmd = {}    # (pid, starttime) -> args
+        self.t = None
+        self.rows = []   # [pid, comm, args, cpu, mem, gpu]
+
+    def scan(self, now):
+        dt = now - self.t if self.t is not None else 0.0
+        self.t = now
+        new, rows = {}, []
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            st = rdb('/proc/%s/stat' % d, 4096)
+            if not st:
+                continue
+            try:
+                r = st.rfind(b')')
+                comm = clean(st[st.find(b'(') + 1:r].decode('utf-8', 'replace'))
+                f = st[r + 2:].split(None, 22)
+                ticks = int(f[11]) + int(f[12])
+                start = f[19]
+                rss = int(f[21]) * PAGE
+            except (ValueError, IndexError):
+                continue
+            pid = int(d)
+            p = self.prev.get(pid)
+            cpu = 0.0
+            if p is not None and p[0] == start and dt > 0:
+                cpu = max(ticks - p[1], 0) / CLK_TCK / dt * 100.0
+            new[pid] = (start, ticks)
+            key = (pid, start)
+            args = self.cmd.get(key)
+            if args is None:
+                c = rdb('/proc/%s/cmdline' % d, 4096) or b''
+                parts = c.rstrip(b'\0').split(b'\0')
+                args = clean(' '.join(x.decode('utf-8', 'replace') for x in parts[1:]))
+                self.cmd[key] = args
+            rows.append([pid, comm, args, cpu, rss, None])
+        self.prev = new
+        if len(self.cmd) > len(new) * 2 + 64:
+            self.cmd = {k: v for k, v in self.cmd.items()
+                        if k[0] in new and new[k[0]][0] == k[1]}
+        self.rows = rows
+        return rows
+
+
+class DRMClients:
+    """Per-process GPU busy % from /proc/<pid>/fdinfo (own processes only)."""
+
+    def __init__(self):
+        self.fds = {}
+        self.prev = {}
+        self.n = 0
+        self.seen = False
+        self.uid = os.getuid()
+
+    def rescan(self, pids):
+        fds = {}
+        for pid in pids:
+            base = '/proc/%d' % pid
+            try:
+                if os.stat(base).st_uid != self.uid:
+                    continue
+                names = os.listdir(base + '/fd')
+            except OSError:
+                continue
+            lst = []
+            for fd in names:
+                try:
+                    if os.readlink('%s/fd/%s' % (base, fd)).startswith('/dev/dri/'):
+                        lst.append('%s/fdinfo/%s' % (base, fd))
+                except OSError:
+                    pass
+            if lst:
+                fds[pid] = lst
+        self.fds = fds
+
+    def sample(self, pids, dt):
+        if self.n % 5 == 0:
+            self.rescan(pids)
+        self.n += 1
+        res, prev = {}, {}
+        for pid, paths in self.fds.items():
+            clients = {}
+            for p in paths:
+                t = rd(p)
+                if not t:
+                    continue
+                kv = {}
+                for ln in t.splitlines():
+                    if ln.startswith('drm-'):
+                        k, _, v = ln.partition(':')
+                        kv[k] = v.strip()
+                cid = kv.get('drm-client-id')
+                if cid is None:
+                    continue
+                clients.setdefault((kv.get('drm-pdev'), cid), kv)
+            if not clients:
+                continue
+            self.seen = True
+            ns, cyc, tot = 0, {}, {}
+            for kv in clients.values():
+                for k, v in kv.items():
+                    try:
+                        num = int(v.split()[0])
+                    except (ValueError, IndexError):
+                        continue
+                    if k.startswith('drm-engine-') and not k.startswith('drm-engine-capacity-'):
+                        ns += num
+                    elif k.startswith('drm-cycles-'):
+                        e = k[11:]
+                        cyc[e] = cyc.get(e, 0) + num
+                    elif k.startswith('drm-total-cycles-'):
+                        e = k[17:]
+                        tot[e] = max(tot.get(e, 0), num)
+            prev[pid] = (ns, cyc, tot)
+            old = self.prev.get(pid)
+            busy = 0.0
+            if old is not None and dt > 0:
+                busy += max(ns - old[0], 0) / (dt * 1e9) * 100.0
+                for e, c in cyc.items():
+                    dtot = tot.get(e, 0) - old[2].get(e, 0)
+                    if dtot > 0:
+                        busy += max(c - old[1].get(e, 0), 0) / dtot * 100.0
+            res[pid] = busy
+        self.prev = prev
+        return res
+
+
+# ---------------------------------------------------------------- panels
+
+class Panel:
+    def __init__(self, pid, label, kind, key, prio, order, gi=0, source=''):
+        self.id, self.label, self.kind, self.key = pid, label, kind, key
+        self.prio, self.order, self.gi, self.source = prio, order, gi, source
+        self.hist = collections.deque([0.0] * HIST, maxlen=HIST)
+        self.val = None
+        self.lim = None    # scale reference (power limit, fan max, MHz max)
+        self.hi = 0.0      # highest value seen (fans)
+        self.suffix = ''
+
+    def push(self, v):
+        self.val = v
+        x = float(v) if v is not None else 0.0
+        self.hist.append(x)
+        if x > self.hi:
+            self.hi = x
+
+
+PANEL_IDS = ['cpu', 'gpu', 'ram', 'vram', 'cputemp', 'gputemp', 'cpuw', 'gpuw', 'tx', 'swap', 'load',
+             'netrx', 'nettx', 'diskr', 'diskw', 'bat', 'fan', 'nvme']
+GPU_IDS = ('gpu', 'vram', 'gputemp', 'gpuw')
+DISK_EXCLUDE = ('loop', 'ram', 'zram', 'dm-', 'md', 'sr', 'zd', 'nbd', 'fd')
+
+
+# Media transcodes: the TX panel. Command lines are world-readable, so this works
+# even when the media server runs as another user (unless /proc uses hidepid).
+MEDIA_SERVERS = ('Plex Media Serv', 'jellyfin', 'EmbyServer')
+TRANSCODERS = ('Plex Transcoder', 'ffmpeg')
+HW_TOKENS = ('vaapi', 'qsv', 'nvenc', 'nvdec', 'cuvid', 'cuda', 'amf', 'v4l2m2m', 'rkmpp', 'vulkan')
+COPY_TOKENS = ('-c:v copy', '-vcodec copy', '-codec:v copy', '-codec:0 copy', '-c:v:0 copy')
+
+
+def tx_kind(args):
+    a = args.lower()
+    if any(t in a for t in HW_TOKENS):
+        return 'hw'
+    if any(t in a for t in COPY_TOKENS):
+        return 'cp'
+    return 'sw'
+
+
+def tx_summary(kinds):
+    hw, sw = kinds.count('hw'), kinds.count('sw')
+    if hw and sw:
+        return 'mix'
+    if sw:
+        return 'sw'
+    if hw:
+        return 'hw'
+    return 'cp' if kinds else ''
+
+
+def detect_tx(rows):
+    """Name the media server (or transcoder) whose command line lmon can read, else None."""
+    for r in rows:
+        if r[1] in MEDIA_SERVERS or r[1] in TRANSCODERS:
+            if rdb('/proc/%d/cmdline' % r[0], 64):
+                return '%s (pid %d), /proc/<pid>/cmdline' % (r[1], r[0])
+    return None
+
+
+class App:
+    def __init__(self, interval=1000):
+        self.interval = interval
+        self.host = socket.gethostname()
+        self.prev_cpu = None
+        self.rates = {}
+        self.last = None
+        self.netdev = {}
+        self.vals = {}
+        self.gpus, self.nvml, smi_exe = detect_gpus()
+        self.smi = None
+        if smi_exe and any(g.vendor == 'nvidia' for g in self.gpus):
+            self.smi = SMI(smi_exe, self)
+            for g in self.gpus:
+                if g.vendor == 'nvidia':
+                    g.smi = self.smi
+            self.smi.start()
+        hw = hwmon_dirs()
+        self.cputemp, self.cputemp_src = find_cpu_temp(hw)
+        self.nvme = find_nvme(hw)
+        self.fans = find_fans(hw)
+        self.rapl = find_rapl()
+        self.rapl_max = rnum('/sys/class/powercap/intel-rapl:0/max_energy_range_uj') if self.rapl else None
+        self.bats = find_batteries()
+        self.procs = Procs()
+        self.drm = DRMClients() if self.gpus else None
+        self.gpu_col = any(g.vendor == 'nvidia' for g in self.gpus)
+        self.sort = 'cpu'
+        self.scroll = 0
+        self.fixed = None
+        self.tx_src = None
+        self.tick()
+        self.tx_src = detect_tx(self.procs.rows)
+        if self.tx_src:
+            self.sample_tx(self.vals, self.procs.rows)
+        self.panels = self.build_panels()
+        for p in self.panels:
+            p.push(self.vals.get(p.key))
+
+    # ---- sampling
+    def rate(self, key, raw, dt):
+        p = self.rates.get(key)
+        self.rates[key] = raw
+        if p is None or dt <= 0:
+            return 0.0
+        return max(raw - p, 0) / dt
+
+    def phys_if(self, name):
+        r = self.netdev.get(name)
+        if r is None:
+            r = self.netdev[name] = os.path.exists('/sys/class/net/%s/device' % name)
+        return r
+
+    def tick(self):
+        now = time.monotonic()
+        dt = now - self.last if self.last is not None else 0.0
+        self.last = now
+        v = {}
+        # CPU
+        st = rd('/proc/stat')
+        try:
+            f = [int(x) for x in st.split('\n', 1)[0].split()[1:9]]
+            idle, total = f[3] + f[4], sum(f)
+            cpu = 0.0
+            if self.prev_cpu and total > self.prev_cpu[1]:
+                cpu = 100.0 * (1 - (idle - self.prev_cpu[0]) / (total - self.prev_cpu[1]))
+            self.prev_cpu = (idle, total)
+            v['cpu'] = min(max(cpu, 0.0), 100.0)
+        except (AttributeError, ValueError, IndexError):
+            v['cpu'] = None
+        # memory
+        mem = {}
+        for ln in (rd('/proc/meminfo') or '').splitlines():
+            k, _, rest = ln.partition(':')
+            try:
+                mem[k] = int(rest.split()[0]) * 1024
+            except (ValueError, IndexError):
+                pass
+        mt = mem.get('MemTotal')
+        avail = mem.get('MemAvailable', mem.get('MemFree'))
+        v['ram'] = 100.0 * (mt - avail) / mt if mt and avail is not None else None
+        self.memtotal = mt
+        stt, sf = mem.get('SwapTotal', 0), mem.get('SwapFree', 0)
+        v['swap'] = 100.0 * (stt - sf) / stt if stt else 0.0
+        # load
+        la = rd('/proc/loadavg')
+        try:
+            v['load'] = float(la.split()[0])
+        except (AttributeError, ValueError, IndexError):
+            v['load'] = None
+        # net
+        rx = tx = 0
+        rows = []
+        for ln in (rd('/proc/net/dev') or '').splitlines()[2:]:
+            name, _, data = ln.partition(':')
+            cols = data.split()
+            if len(cols) >= 9:
+                rows.append((name.strip(), int(cols[0]), int(cols[8])))
+        phys = [r for r in rows if self.phys_if(r[0])]
+        for name, r_, t_ in (phys or [r for r in rows if r[0] != 'lo']):
+            rx += r_
+            tx += t_
+        v['netrx'] = self.rate('netrx', rx, dt)
+        v['nettx'] = self.rate('nettx', tx, dt)
+        # disk
+        whole = set(n for n in listdir('/sys/block') if not n.startswith(DISK_EXCLUDE))
+        dr = dw = 0
+        for ln in (rd('/proc/diskstats') or '').splitlines():
+            p = ln.split()
+            if len(p) > 9 and p[2] in whole:
+                dr += int(p[5])
+                dw += int(p[9])
+        v['diskr'] = self.rate('diskr', dr * 512, dt)
+        v['diskw'] = self.rate('diskw', dw * 512, dt)
+        # GPUs
+        for i, g in enumerate(self.gpus):
+            try:
+                gv = g.sample(dt)
+            except Exception:
+                gv = {}
+            v['gpu%d' % i] = gv.get('busy') if 'mhz' not in gv else gv.get('mhz')
+            v['gpu%d_max' % i] = gv.get('mhz_max')
+            vu, vt = gv.get('vram_used'), gv.get('vram_total')
+            if getattr(g, 'apu', False):
+                v['vram%d' % i] = vu
+            else:
+                v['vram%d' % i] = 100.0 * vu / vt if vu is not None and vt else None
+            v['vram%d_has' % i] = vt is not None
+            v['gputemp%d' % i] = gv.get('temp')
+            v['gpuw%d' % i] = gv.get('power')
+            v['gpuw%d_max' % i] = gv.get('power_lim')
+        # sensors
+        if self.cputemp:
+            t = rnum(self.cputemp)
+            v['cputemp'] = t / 1000.0 if t is not None else None
+        if self.nvme:
+            ts = [rnum(p) for p in self.nvme]
+            ts = [t for t in ts if t is not None]
+            v['nvme'] = max(ts) / 1000.0 if ts else None
+        if self.fans:
+            best, bmax = None, None
+            for path, mx, _ in self.fans:
+                r = rnum(path)
+                if r is not None and (best is None or r > best):
+                    best, bmax = r, mx
+            v['fan'], v['fan_max'] = best, bmax
+        if self.rapl:
+            e = rnum(self.rapl)
+            if e is None:
+                v['cpuw'] = None
+            else:
+                p = self.rates.get('rapl')
+                self.rates['rapl'] = e
+                w = 0.0
+                if p is not None and dt > 0:
+                    d = e - p
+                    if d < 0 and self.rapl_max:
+                        d += self.rapl_max
+                    w = max(d, 0) / dt / 1e6
+                v['cpuw'] = w
+        if self.bats:
+            self.sample_bats(v)
+        # processes
+        rows = self.procs.scan(now)
+        if self.tx_src:
+            self.sample_tx(v, rows)
+        gpu = {}
+        if self.nvml:
+            for g in self.gpus:
+                if g.vendor == 'nvidia' and g.h:
+                    try:
+                        self.nvml.procs(g.h, gpu)
+                    except Exception:
+                        pass
+        elif self.smi:
+            gpu.update(self.smi.procs)
+        if self.drm is not None and not self.gpu_col_nvidia():
+            busy = self.drm.sample([r[0] for r in rows], dt)
+            gpu.update(busy)
+            if self.drm.seen:
+                self.gpu_col = True
+        if self.gpu_col:
+            for r in rows:
+                r[5] = gpu.get(r[0])
+        self.vals = v
+        if hasattr(self, 'panels'):
+            for p in self.panels:
+                p.push(v.get(p.key))
+                self.set_lim(p)
+
+    @staticmethod
+    def sample_tx(v, rows):
+        kinds = [tx_kind(r[2]) for r in rows if r[1] in TRANSCODERS]
+        v['tx'] = len(kinds)
+        v['tx_sfx'] = tx_summary(kinds)
+
+    def gpu_col_nvidia(self):
+        return any(g.vendor == 'nvidia' for g in self.gpus)
+
+    def sample_bats(self, v):
+        caps, weights, states, watts = [], [], [], 0.0
+        for b in self.bats:
+            c = rnum(b + '/capacity')
+            if c is None:
+                continue
+            w = rnum(b + '/energy_full') or rnum(b + '/charge_full') or 1
+            caps.append(c * w)
+            weights.append(w)
+            s = (rd(b + '/status') or '').strip()
+            states.append(s)
+            if s == 'Discharging':
+                pw = rnum(b + '/power_now')
+                if pw is None:
+                    cu, vo = rnum(b + '/current_now'), rnum(b + '/voltage_now')
+                    pw = cu * vo / 1e6 if cu is not None and vo is not None else None
+                if pw:
+                    watts += abs(pw) / 1e6
+        if not weights:
+            v['bat'] = None
+            return
+        v['bat'] = sum(caps) / sum(weights)
+        if 'Discharging' in states:
+            v['bat_sfx'] = '↓'
+        elif 'Charging' in states:
+            v['bat_sfx'] = '↑'
+        elif states and all(s == 'Full' for s in states):
+            v['bat_sfx'] = '='
+        else:
+            v['bat_sfx'] = ''
+        v['bat_w'] = watts if 'Discharging' in states and watts > 0 else None
+
+    def set_lim(self, p):
+        k = p.kind
+        if k == 'fan':
+            p.lim = self.vals.get('fan_max') or p.hi or None
+        elif k == 'power' or k == 'mhz':
+            p.lim = self.vals.get(p.key + '_max')
+
+    # ---- panel list
+    def build_panels(self):
+        v = self.vals
+        P = []
+        P.append(Panel('cpu', 'CPU', 'pct', 'cpu', 1, 1, source='/proc/stat'))
+        P.append(Panel('ram', 'RAM', 'pct', 'ram', 1, 3, source='/proc/meminfo'))
+        P.append(Panel('swap', 'SWAP', 'pct', 'swap', 4, 10, source='/proc/meminfo'))
+        P.append(Panel('load', 'LOAD', 'load', 'load', 4, 11, source='/proc/loadavg'))
+        P.append(Panel('netrx', 'NET↓', 'rate', 'netrx', 2, 12, source='/proc/net/dev'))
+        P.append(Panel('nettx', 'NET↑', 'rate', 'nettx', 2, 13, source='/proc/net/dev'))
+        P.append(Panel('diskr', 'DISK R', 'rate', 'diskr', 3, 14, source='/proc/diskstats'))
+        P.append(Panel('diskw', 'DISK W', 'rate', 'diskw', 3, 15, source='/proc/diskstats'))
+        multi = len(self.gpus) > 1
+        for i, g in enumerate(self.gpus):
+            sfx = str(i) if multi else ''
+            src = '%s %s (%s)' % (g.vendor, g.pci, g.source)
+            if v.get('gpu%d' % i) is not None:
+                if isinstance(g, IntelGPU) and not g.rc6:
+                    P.append(Panel('gpu', 'GPU%s MHz' % sfx, 'mhz', 'gpu%d' % i, 1, 2, i, g.act))
+                else:
+                    P.append(Panel('gpu', 'GPU' + sfx, 'pct', 'gpu%d' % i, 1, 2, i, src))
+            if v.get('vram%d_has' % i):
+                kind = 'bytes' if getattr(g, 'apu', False) else 'pct'
+                P.append(Panel('vram', 'VRAM' + sfx, kind, 'vram%d' % i, 2, 4, i, src))
+            if v.get('gputemp%d' % i) is not None:
+                P.append(Panel('gputemp', 'GPU' + sfx, 'temp', 'gputemp%d' % i, 2, 6, i, src))
+            if v.get('gpuw%d' % i) is not None:
+                P.append(Panel('gpuw', 'GPU' + sfx, 'power', 'gpuw%d' % i, 3, 8, i, src))
+        if self.tx_src:
+            P.append(Panel('tx', 'TX', 'tx', 'tx', 3, 9, source=self.tx_src))
+        if v.get('cputemp') is not None:
+            P.append(Panel('cputemp', 'CPU', 'temp', 'cputemp', 2, 5, source=self.cputemp_src))
+        if v.get('cpuw') is not None:
+            P.append(Panel('cpuw', 'CPU', 'power', 'cpuw', 3, 7, source=self.rapl))
+        if v.get('bat') is not None:
+            P.append(Panel('bat', 'BAT', 'bat', 'bat', 3, 16, source=', '.join(self.bats)))
+        if v.get('fan') is not None:
+            P.append(Panel('fan', 'FAN', 'fan', 'fan', 5, 17,
+                           source=', '.join('%s %s' % (n, p) for p, _, n in self.fans)))
+        if v.get('nvme') is not None:
+            P.append(Panel('nvme', 'NVMe', 'temp', 'nvme', 5, 18, source=', '.join(self.nvme)))
+        P.sort(key=lambda p: (p.order, p.gi))
+        for p in P:
+            self.set_lim(p)
+        return P
+
+    def visible_panels(self, width):
+        if self.fixed is not None:
+            return self.fixed
+        cap = 12 if width >= 44 else 8
+        keep = sorted(self.panels, key=lambda p: (p.prio, p.order, p.gi))[:cap]
+        return sorted(keep, key=lambda p: (p.order, p.gi))
+
+    def set_fixed(self, spec):
+        out = []
+        for raw in [x.strip() for x in spec.split(',') if x.strip()]:
+            ids = {'net': ['netrx', 'nettx'], 'disk': ['diskr', 'diskw']}.get(raw, [raw])
+            for pid in ids:
+                base, idx = pid, None
+                for g in GPU_IDS:
+                    if pid.startswith(g) and pid[len(g):].isdigit():
+                        base, idx = g, int(pid[len(g):])
+                if base not in PANEL_IDS:
+                    sys.stderr.write('lmon: unknown panel id %r\nvalid ids: %s, net, disk '
+                                     '(gpu ids take an optional index: gpu0, vram1, ...)\n'
+                                     % (raw, ', '.join(PANEL_IDS)))
+                    sys.exit(2)
+                hit = [p for p in self.panels if p.id == base and (idx is None or p.gi == idx)]
+                if not hit:
+                    sys.stderr.write('lmon: panel %r not detected on this machine, skipped\n' % pid)
+                out += [p for p in hit if p not in out]
+        self.fixed = out
+
+    # ---- formatting
+    def title_value(self, p):
+        v = p.val
+        if v is None:
+            return DASH, 'g'
+        k = p.kind
+        if k == 'pct':
+            return '%d%%' % round(v), self.level(v)
+        if k == 'load':
+            return '%.2f' % v, self.level(100.0 * v / NCPU)
+        if k == 'temp':
+            return '%d°' % round(v), 'r' if v > 85 else 'y' if v >= 70 else 'g'
+        if k == 'power':
+            return fmt_watts(v), 'g'
+        if k in ('rate', 'bytes'):
+            return fmt_bytes(v), 'g'
+        if k in ('fan', 'mhz'):
+            return '%d' % round(v), 'g'
+        if k == 'tx':
+            sfx = self.vals.get('tx_sfx') or ''
+            return '%d' % v + (' ' + sfx if sfx else ''), 'y' if sfx in ('sw', 'mix') else 'g'
+        if k == 'bat':
+            sfx = self.vals.get('bat_sfx') or ''
+            return '%d%%' % round(v) + (' ' + sfx if sfx else ''), \
+                'g' if v >= 30 else 'y' if v >= 15 else 'r'
+        return str(v), 'g'
+
+    @staticmethod
+    def level(pct):
+        return 'r' if pct > 85 else 'y' if pct >= 60 else 'g'
+
+    def scale(self, p, vis):
+        k = p.kind
+        vmax = max(vis) if vis else 0.0
+        if k in ('pct', 'bat', 'temp'):
+            return 100.0
+        if k == 'load':
+            return float(NCPU)
+        if k == 'rate':
+            return max(vmax, 1024.0)
+        if k in ('power', 'mhz', 'fan'):
+            return p.lim or vmax or 1.0
+        if k == 'tx':
+            return max(vmax, 4.0)
+        return vmax or 1.0
+
+    # ---- rendering
+    def header(self):
+        mt = fmt_bytes(self.memtotal) if self.memtotal else '?'
+        up = rd('/proc/uptime')
+        try:
+            ups = fmt_uptime(float(up.split()[0]))
+        except (AttributeError, ValueError, IndexError):
+            ups = '?'
+        s = ' %s (%d CPU · %s) · up %s' % (self.host, NCPU, mt, ups)
+        for g in self.gpus:
+            if g.vendor == 'nvidia' and g.name:
+                words = g.name.split()
+                while words and words[0] in ('NVIDIA', 'GeForce'):
+                    words.pop(0)
+                s += ' · ' + ' '.join(words or g.name.split())
+                break
+        bw = self.vals.get('bat_w')
+        if bw:
+            s += ' · ' + fmt_watts(bw)
+        return s
+
+    def render(self, W, H, A):
+        cv = Canvas(W, H)
+        if W <= 0 or H <= 0:
+            return cv
+        panels = self.visible_panels(W)
+        per = 4 if W >= 44 else 2
+        nrows = (len(panels) + per - 1) // per
+        if W < 20 or H < 1 + 3 * nrows:
+            cv.put(0, 0, cut('terminal too small', W))
+            return cv
+        cv.put(0, 0, cut(self.header(), W), A['b'])
+        base, extra = divmod(W, per)
+        widths = [base + (1 if i < extra else 0) for i in range(per)]
+        gh = max((H - 1) // 2, 3 * nrows) if nrows else 0
+        y = 1
+        if nrows:
+            hb, hx = divmod(gh, nrows)
+            for r in range(nrows):
+                h = hb + (1 if r < hx else 0)
+                x = 0
+                for c in range(per):
+                    i = r * per + c
+                    if i >= len(panels):
+                        break
+                    self.draw_panel(cv, panels[i], y, x, h, widths[c], A)
+                    x += widths[c]
+                y += h
+        ph = H - y
+        if ph >= 4:
+            self.draw_procs(cv, y, ph, W, A)
+        return cv
+
+    def draw_panel(self, cv, p, y, x, h, w, A):
+        box(cv, y, x, h, w, A)
+        val, col = self.title_value(p)
+        title(cv, y, x, w, p.label, val, A[col], A)
+        pad = 1 if w >= 10 else 0
+        gw = min(max(w - 2 - 2 * pad, 0), HIST)
+        rows = h - 2
+        if gw <= 0 or rows <= 0:
+            return
+        hist = list(p.hist)[-gw:]
+        sc = self.scale(p, hist)
+        gx = x + 1 + pad
+        for i, val in enumerate(hist):
+            frac = min(max(val / sc, 0.0), 1.0) if sc > 0 else 0.0
+            e = int(round(frac * rows * 8))
+            if val > 0 and e == 0:
+                e = 1
+            yy = y + h - 2
+            while e >= 8 and yy > y:
+                cv.put(yy, gx + i, FULL, A['g'])
+                e -= 8
+                yy -= 1
+            if e > 0 and yy > y:
+                cv.put(yy, gx + i, PARTS[e - 1], A['g'])
+
+    SORTS = ('cpu', 'mem', 'gpu', 'pid')
+
+    def sorted_rows(self):
+        rows = list(self.procs.rows)
+        s = self.sort
+        if s == 'cpu':
+            rows.sort(key=lambda r: (-r[3], -r[4], r[0]))
+        elif s == 'mem':
+            rows.sort(key=lambda r: (-r[4], -r[3], r[0]))
+        elif s == 'gpu':
+            rows.sort(key=lambda r: (-(r[5] if r[5] is not None else -1), -r[3], r[0]))
+        else:
+            rows.sort(key=lambda r: r[0])
+        return rows
+
+    def proc_visible(self, H, W):
+        panels = self.visible_panels(W)
+        per = 4 if W >= 44 else 2
+        nrows = (len(panels) + per - 1) // per
+        gh = max((H - 1) // 2, 3 * nrows) if nrows else 0
+        return max(H - 1 - gh - 3, 0)
+
+    def clamp_scroll(self, vis):
+        self.scroll = max(0, min(self.scroll, max(0, len(self.procs.rows) - vis)))
+
+    def draw_procs(self, cv, y, h, W, A):
+        rows = self.sorted_rows()
+        box(cv, y, 0, h, W, A)
+        t = 'proc %d ─ sort %s' % (len(rows), self.sort)
+        if len(t) <= W - 5:
+            cv.put(y, 2, ' ' + t + ' ', 0)
+            cv.put(y, 3, 'proc', A['b'])
+        else:
+            cv.put(y, 1, cut(t, W - 2))
+        hint = 'q quit │ s sort │ ↑↓ scroll │ -/+ %dms' % self.interval
+        if len(hint) <= W - 5:
+            cv.put(y + h - 1, 2, ' ' + hint + ' ', 0)
+        else:
+            cv.put(y + h - 1, 1, cut(hint, W - 2), 0)
+        inner = W - 2
+        cols = [('CPU%', 5), ('MEM', 6)]
+        if self.gpu_col:
+            cols.append(('GMEM' if self.gpu_col_nvidia() else 'GPU%', 6))
+        fixed = lambda cs: 1 + 7 + 1 + sum(1 + c[1] for c in cs) + 1
+        while len(cols) > 1 and inner - fixed(cols) < 4:
+            cols.pop()
+        namew = max(inner - fixed(cols), 0)
+        vis = h - 3
+        self.clamp_scroll(vis)
+        # column header
+        hdr = ' ' + '%7s' % 'PID' + ' ' + 'NAME'.ljust(namew)[:namew]
+        for name, wd in cols:
+            hdr += ' ' + name.rjust(wd)
+        cv.put(y + 1, 1, (hdr + ' ')[:inner], A['b'])
+        for i, r in enumerate(rows[self.scroll:self.scroll + vis]):
+            yy, x = y + 2 + i, 1
+            cv.put(yy, x, ' %7d ' % r[0])
+            x += 9
+            comm, args = r[1], r[2]
+            full = comm + (' ' + args if args else '')
+            shown = cut(full, namew)
+            cv.put(yy, x, shown[:len(comm)])
+            if len(shown) > len(comm):
+                cv.put(yy, x + len(comm), shown[len(comm):], A['d'])
+            x += namew
+            vals = [fmt_pct1(r[3]), fmt_bytes(r[4])]
+            if self.gpu_col:
+                g = r[5]
+                if g is None:
+                    vals.append(DASH)
+                elif self.gpu_col_nvidia():
+                    vals.append(fmt_bytes(g))
+                else:
+                    vals.append(fmt_pct1(g))
+            for (name, wd), s in zip(cols, vals):
+                cv.put(yy, x, ' ')
+                cv.put(yy, x + 1, s.rjust(wd)[-wd:], A['g'])
+                x += 1 + wd
+
+
+class Canvas:
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.ch = [[' '] * w for _ in range(h)]
+        self.at = [[0] * w for _ in range(h)]
+
+    def put(self, y, x, text, attr=0):
+        if y < 0 or y >= self.h:
+            return
+        rc, ra = self.ch[y], self.at[y]
+        for c in text:
+            if 0 <= x < self.w:
+                rc[x] = c
+                ra[x] = attr
+            x += 1
+
+    def text(self):
+        return '\n'.join(''.join(r) for r in self.ch)
+
+    def flush(self, scr, prev=None):
+        same = prev is not None and prev.w == self.w and prev.h == self.h
+        for y in range(self.h):
+            rc, ra = self.ch[y], self.at[y]
+            if same and prev.ch[y] == rc and prev.at[y] == ra:
+                continue  # row unchanged since the last frame
+            x = 0
+            while x < self.w:
+                a = ra[x]
+                x2 = x
+                while x2 < self.w and ra[x2] == a:
+                    x2 += 1
+                try:
+                    scr.addstr(y, x, ''.join(rc[x:x2]), a)
+                except curses.error:
+                    pass  # bottom-right cell
+                x = x2
+
+
+def box(cv, y, x, h, w, A):
+    d = A['d']
+    cv.put(y, x, '╭' + '─' * (w - 2) + '╮', d)
+    for i in range(1, h - 1):
+        cv.put(y + i, x, '│', d)
+        cv.put(y + i, x + w - 1, '│', d)
+    cv.put(y + h - 1, x, '╰' + '─' * (w - 2) + '╯', d)
+
+
+def title(cv, y, x, w, label, value, vattr, A):
+    text = label + ' ' + value
+    if len(text) <= w - 5:
+        cx = x + 3
+        cv.put(y, cx - 1, ' ', 0)
+        cv.put(y, cx + len(text), ' ', 0)
+    else:
+        cx = x + 1
+        text = cut(text, w - 2)
+    for i, c in enumerate(text):
+        a = A['b'] if i < len(label) else (vattr if i > len(label) else 0)
+        cv.put(y, cx + i, c, a)
+
+
+# ---------------------------------------------------------------- main
+
+def attrs(color):
+    A = {'b': curses.A_BOLD, 'd': curses.A_DIM, 'g': 0, 'y': 0, 'r': 0}
+    if color:
+        for n, (k, c) in enumerate((('g', curses.COLOR_GREEN), ('y', curses.COLOR_YELLOW),
+                                    ('r', curses.COLOR_RED)), 1):
+            A[k] = curses.color_pair(n)
+    return A
+
+
+def live(scr, app):
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    scr.keypad(True)
+    color = False
+    if curses.has_colors():
+        try:
+            curses.start_color()
+            try:
+                curses.use_default_colors()
+                bg = -1
+            except curses.error:
+                bg = curses.COLOR_BLACK
+            curses.init_pair(1, curses.COLOR_GREEN, bg)
+            curses.init_pair(2, curses.COLOR_YELLOW, bg)
+            curses.init_pair(3, curses.COLOR_RED, bg)
+            color = True
+        except curses.error:
+            color = False
+    A = attrs(color)
+    nxt = time.monotonic() + app.interval / 1000.0
+    dirty = True
+    prev = None
+    while True:
+        if dirty:
+            H, W = scr.getmaxyx()
+            cv = app.render(W, H, A)
+            cv.flush(scr, prev)
+            prev = cv
+            scr.noutrefresh()
+            curses.doupdate()
+            dirty = False
+        wait = int(max(0.0, nxt - time.monotonic()) * 1000)
+        scr.timeout(wait)
+        k = scr.getch()
+        if k == -1:
+            if time.monotonic() >= nxt:
+                app.tick()
+                nxt += app.interval / 1000.0
+                if nxt < time.monotonic():
+                    nxt = time.monotonic() + app.interval / 1000.0
+                dirty = True
+            continue
+        H, W = scr.getmaxyx()
+        vis = app.proc_visible(H, W)
+        if k in (ord('q'), ord('Q'), 27):
+            return
+        if k == ord('s'):
+            opts = [s for s in App.SORTS if s != 'gpu' or app.gpu_col]
+            app.sort = opts[(opts.index(app.sort) + 1) % len(opts)] if app.sort in opts else 'cpu'
+            app.scroll = 0
+        elif k in (curses.KEY_DOWN, ord('j')):
+            app.scroll += 1
+        elif k in (curses.KEY_UP, ord('k')):
+            app.scroll -= 1
+        elif k == curses.KEY_NPAGE:
+            app.scroll += 10
+        elif k == curses.KEY_PPAGE:
+            app.scroll -= 10
+        elif k in (ord('+'), ord('=')):
+            app.interval = min(app.interval + 250, 5000)
+        elif k == ord('-'):
+            app.interval = max(app.interval - 250, 250)
+        elif k == curses.KEY_RESIZE:
+            try:
+                curses.update_lines_cols()
+            except AttributeError:
+                pass
+            scr.clear()
+            prev = None
+        app.clamp_scroll(vis)
+        dirty = True
+
+
+USAGE = '''usage: lmon [--interval MS] [--panels a,b,c] [--list-panels] [--dump WxH]
+
+  --interval MS   starting sample interval (250-5000, default 1000)
+  --panels a,b,c  fixed panel list and order (ids: %s, net, disk)
+  --list-panels   print the detected panels with their sources and exit
+  --dump WxH      sample twice 1 s apart, print one frame as plain text and exit
+''' % ', '.join(PANEL_IDS)
+
+
+def main(argv):
+    interval, panels, listp, dump = 1000, None, False, None
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        val = None
+        if '=' in a and a.startswith('--'):
+            a, val = a.split('=', 1)
+        need = a in ('--interval', '--panels', '--dump')
+        if need and val is None:
+            i += 1
+            if i >= len(argv):
+                sys.stderr.write(USAGE)
+                return 2
+            val = argv[i]
+        if a == '--interval':
+            try:
+                interval = min(max(int(val), 250), 5000)
+            except ValueError:
+                sys.stderr.write(USAGE)
+                return 2
+        elif a == '--panels':
+            panels = val
+        elif a == '--dump':
+            try:
+                w, h = val.lower().split('x')
+                dump = (int(w), int(h))
+            except ValueError:
+                sys.stderr.write(USAGE)
+                return 2
+        elif a == '--list-panels':
+            listp = True
+        elif a in ('-h', '--help'):
+            sys.stdout.write(USAGE)
+            return 0
+        else:
+            sys.stderr.write(USAGE)
+            return 2
+        i += 1
+
+    locale.setlocale(locale.LC_ALL, '')
+    app = App(interval)
+    if panels is not None:
+        app.set_fixed(panels)
+
+    if listp:
+        shown = app.fixed if app.fixed is not None else app.panels
+        for p in shown:
+            print('%-8s %-10s %s' % (p.id + (str(p.gi) if len(app.gpus) > 1 and p.id in GPU_IDS else ''),
+                                     p.label, p.source))
+        return 0
+
+    if dump:
+        time.sleep(1.0)
+        if app.smi is not None:
+            app.smi.ready.wait(2.0)
+        app.tick()
+        A = {'b': 0, 'd': 0, 'g': 0, 'y': 0, 'r': 0}
+        print(app.render(dump[0], dump[1], A).text())
+        return 0
+
+    os.environ.setdefault('ESCDELAY', '25')
+    try:
+        curses.wrapper(live, app)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
