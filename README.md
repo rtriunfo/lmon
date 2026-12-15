@@ -1,6 +1,6 @@
 # lmon
 
-A terminal system monitor for Linux that stays readable on a phone over SSH. It is a single Python file with no dependencies: it reads `/proc` and `/sys` directly and needs neither root nor `pip`.
+A terminal system monitor for Linux that stays readable on a phone over SSH. It installs as a single executable file with no dependencies: it reads `/proc` and `/sys` directly and needs neither root nor `pip`.
 
 ```
  myhost (12 CPU · 14.9G) · up 11h 43m
@@ -33,7 +33,7 @@ cd lmon
 
 The repository is private, so cloning needs GitHub access: run `gh auth login` first, or use `gh repo clone rtriunfo/lmon`.
 
-`install.sh` checks for Python 3.8 or newer, test-runs the new copy, then installs it as `~/.local/bin/lmon`. It warns if that folder isn't on your `PATH`; most distributions add it automatically, otherwise add this line to `~/.bashrc` or `~/.zshrc`:
+`install.sh` checks for Python 3.8 or newer, bundles the code in `src/lmon/` into one executable file, test-runs it, then installs it as `~/.local/bin/lmon`. It warns if that folder isn't on your `PATH`; most distributions add it automatically, otherwise add this line to `~/.bashrc` or `~/.zshrc`:
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -56,7 +56,7 @@ This is the same as running `git pull` and then `./install.sh`. The script repor
 | `--dir DIR` | Install into `DIR` instead of `~/.local/bin` (or set `LMON_DIR`) |
 | `--uninstall` | Remove the installed `lmon` |
 
-To check what is installed, run `lmon --version`. It prints the version and the git commit it was installed from, for example `lmon 1.0.0 (c001ea8)`. A `-dirty` suffix means the clone had uncommitted changes to `lmon` when it was installed.
+To check what is installed, run `lmon --version`. It prints the version and the git commit it was installed from, for example `lmon 1.0.0 (c001ea8)`. A `-dirty` suffix means the clone had uncommitted changes to the code in `src/` when it was installed.
 
 ## Usage
 
@@ -136,9 +136,44 @@ The process table lists every process with PID, name and arguments, CPU % and me
 - A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for sources at start-up, so restart it to pick up new hardware or a media server started later.
 - The design and data sources are described in detail in [lmon-spec.md](lmon-spec.md).
 
+## Development
+
+The code is a Python package in `src/lmon/`, one small module per job:
+
+| Module | Job |
+|---|---|
+| `fs.py` | Reads `/proc` and `/sys`. Everything else goes through it, so tests can point it at a fake tree. |
+| `fmt.py` | Number and text formats (`12.3G`, `11h 40m`, `…`) |
+| `system.py` | CPU, RAM, SWAP, LOAD, NET and DISK |
+| `gpu.py`, `nvidia.py` | GPU detection and sampling: Intel, AMD, and NVIDIA through NVML or `nvidia-smi` |
+| `sensors.py` | Temperatures, fans, CPU power (RAPL) and batteries |
+| `procs.py` | The process table, and per-process GPU use from DRM `fdinfo` |
+| `media.py` | The TX transcode panel |
+| `panels.py` | Which panels exist, their priority and cap, titles, colours and graph scales |
+| `app.py` | Start-up probing and one sample per tick |
+| `render.py` | Grid layout and drawing into a plain-text canvas |
+| `cli.py` | Command-line options, `--dump`, and the live curses view with its keys |
+
+Run lmon straight from the checkout with `./lmon`; there is no need to install while working on it. `python3 build.py FILE` bundles the package into one executable file, which is what `install.sh` installs.
+
+### Tests
+
+```sh
+python3 -m unittest discover -s tests       # about 10 s, standard library only
+```
+
+Most tests build a fake `/proc` and `/sys` in a temporary folder (`tests/fakesys.py`). This covers the spec's reference machine, an Intel media server with Plex transcodes, AMD and NVIDIA cards, sensors and batteries, so they pass on any machine. Others run the real `./lmon` (`--dump`, `--list-panels`, and a live session in a pseudo-terminal), and run `build.py`, `install.sh` and `release.sh` in throwaway folders and git repos.
+
+Whole screens are compared with the text files in `tests/snapshots/`. If you change the screen on purpose, regenerate them and check the diff before committing:
+
+```sh
+UPDATE_SNAPSHOTS=1 python3 -m unittest discover -s tests
+git diff tests/snapshots
+```
+
 ## Versioning
 
-lmon follows [semantic versioning](https://semver.org). The version lives in the `VERSION` line near the top of `lmon`, and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release is a git tag such as `v1.0.0`.
+lmon follows [semantic versioning](https://semver.org). The version lives in the `VERSION` line of `src/lmon/__init__.py`, and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release is a git tag such as `v1.0.0`.
 
 To release a new version, use `release.sh` from a clean, up-to-date `main`:
 
@@ -152,7 +187,7 @@ To release a new version, use `release.sh` from a clean, up-to-date `main`:
 It does the following:
 
 1. Checks that you're on `main`, have no uncommitted changes, aren't behind GitHub, and that the new tag doesn't exist yet.
-2. Bumps `VERSION` in `lmon`.
+2. Bumps `VERSION` in `src/lmon/__init__.py`.
 3. Moves the **Unreleased** notes in `CHANGELOG.md` into a new section for the version, dated today. If Unreleased is empty, it uses the commit messages since the last release instead.
 4. Opens the changelog in your editor (`$VISUAL` or `$EDITOR`, else `vi`) so you can polish the notes, then asks for confirmation. Answering no undoes the changes.
 5. Commits `Release X.Y.Z`, tags `vX.Y.Z` and pushes both.

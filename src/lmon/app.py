@@ -1,0 +1,143 @@
+"""App: probes every source at start-up, then samples them all on each tick."""
+import os
+import socket
+import time
+
+from . import media, panels as pn
+from .gpu import detect_gpus
+from .nvidia import SMI
+from .procs import CPU, MEM, GPU, DRMClients, Procs
+from .sensors import Sensors
+from .system import Core
+
+SORTS = ('cpu', 'mem', 'gpu', 'pid')
+
+
+class App:
+    def __init__(self, interval=1000, hostname=None, ncpu=None, uid=None,
+                 clock=time.monotonic, gpu_detect=detect_gpus, start_threads=True):
+        self.interval = interval
+        self.host = hostname or socket.gethostname()
+        self.ncpu = ncpu or os.cpu_count() or 1
+        self.clock = clock
+        self.last = None
+        self.vals = {}
+        self.core = Core()
+        self.gpus, self.nvml, smi_exe = gpu_detect()
+        self.has_nvidia = any(g.vendor == 'nvidia' for g in self.gpus)
+        self.smi = None
+        if smi_exe and self.has_nvidia:
+            self.smi = SMI(smi_exe, lambda: self.interval)
+            for g in self.gpus:
+                if g.vendor == 'nvidia':
+                    g.smi = self.smi
+            if start_threads:
+                self.smi.start()
+        self.sensors = Sensors()
+        self.procs = Procs()
+        self.drm = DRMClients(uid) if self.gpus else None
+        self.gpu_col = self.has_nvidia
+        self.sort = 'cpu'
+        self.scroll = 0
+        self.fixed = None
+        self.tx_src = None
+        self.panels = []
+        self.tick()
+        self.tx_src = media.detect_tx(self.procs.rows)
+        if self.tx_src:
+            media.sample_tx(self.vals, self.procs.rows)
+        self.panels = pn.build_panels(self.vals, self.gpus, self.sensors, self.tx_src)
+        for p in self.panels:
+            p.push(self.vals.get(p.key))
+
+    @property
+    def memtotal(self):
+        return self.core.memtotal
+
+    def tick(self, now=None):
+        now = self.clock() if now is None else now
+        dt = now - self.last if self.last is not None else 0.0
+        self.last = now
+        v = {}
+        self.core.sample(dt, v)
+        self.sample_gpus(dt, v)
+        self.sensors.sample(dt, v)
+        rows = self.procs.scan(now)
+        if self.tx_src:
+            media.sample_tx(v, rows)
+        self.sample_gpu_procs(rows, dt)
+        self.vals = v
+        for p in self.panels:
+            p.push(v.get(p.key))
+            pn.set_lim(p, v)
+
+    def sample_gpus(self, dt, v):
+        for i, g in enumerate(self.gpus):
+            try:
+                gv = g.sample(dt)
+            except Exception:
+                gv = {}
+            v['gpu%d' % i] = gv.get('busy') if 'mhz' not in gv else gv.get('mhz')
+            v['gpu%d_max' % i] = gv.get('mhz_max')
+            vu, vt = gv.get('vram_used'), gv.get('vram_total')
+            if getattr(g, 'apu', False):
+                v['vram%d' % i] = vu
+            else:
+                v['vram%d' % i] = 100.0 * vu / vt if vu is not None and vt else None
+            v['vram%d_has' % i] = vt is not None
+            v['gputemp%d' % i] = gv.get('temp')
+            v['gpuw%d' % i] = gv.get('power')
+            v['gpuw%d_max' % i] = gv.get('power_lim')
+
+    def sample_gpu_procs(self, rows, dt):
+        gpu = {}
+        if self.nvml:
+            for g in self.gpus:
+                if g.vendor == 'nvidia' and g.h:
+                    try:
+                        self.nvml.procs(g.h, gpu)
+                    except Exception:
+                        pass
+        elif self.smi:
+            gpu.update(self.smi.procs)
+        if self.drm is not None and not self.has_nvidia:
+            gpu.update(self.drm.sample([r[0] for r in rows], dt))
+            if self.drm.seen:
+                self.gpu_col = True
+        if self.gpu_col:
+            for r in rows:
+                r[GPU] = gpu.get(r[0])
+
+    # ---- panels
+    def visible_panels(self, width):
+        return self.fixed if self.fixed is not None else pn.select(self.panels, width)
+
+    def set_fixed(self, spec):
+        """Apply --panels. Returns warnings; raises panels.UnknownPanel."""
+        self.fixed, warnings = pn.resolve(self.panels, spec)
+        return warnings
+
+    # ---- process table
+    def sort_options(self):
+        return [s for s in SORTS if s != 'gpu' or self.gpu_col]
+
+    def cycle_sort(self):
+        opts = self.sort_options()
+        self.sort = opts[(opts.index(self.sort) + 1) % len(opts)] if self.sort in opts else 'cpu'
+        self.scroll = 0
+
+    def sorted_rows(self):
+        rows = list(self.procs.rows)
+        s = self.sort
+        if s == 'cpu':
+            rows.sort(key=lambda r: (-r[CPU], -r[MEM], r[0]))
+        elif s == 'mem':
+            rows.sort(key=lambda r: (-r[MEM], -r[CPU], r[0]))
+        elif s == 'gpu':
+            rows.sort(key=lambda r: (-(r[GPU] if r[GPU] is not None else -1), -r[CPU], r[0]))
+        else:
+            rows.sort(key=lambda r: r[0])
+        return rows
+
+    def clamp_scroll(self, visible_rows):
+        self.scroll = max(0, min(self.scroll, max(0, len(self.procs.rows) - visible_rows)))

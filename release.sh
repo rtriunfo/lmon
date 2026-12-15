@@ -1,6 +1,6 @@
 #!/bin/sh
-# release.sh - cut a new lmon release: bump VERSION, update CHANGELOG.md,
-# commit, tag vX.Y.Z and push.
+# release.sh - cut a new lmon release: bump VERSION in src/lmon/__init__.py,
+# update CHANGELOG.md, commit, tag vX.Y.Z and push.
 #
 #   ./release.sh patch          1.0.0 -> 1.0.1
 #   ./release.sh minor          1.0.0 -> 1.1.0
@@ -59,8 +59,9 @@ main() {
         [ "$behind" = 0 ] || die "main is $behind commit(s) behind its remote; git pull first"
     fi
 
-    cur=$(sed -n "s/^VERSION = '\([0-9]*\.[0-9]*\.[0-9]*\)'.*/\1/p" lmon)
-    [ -n "$cur" ] || die "no VERSION = 'X.Y.Z' line in lmon"
+    vfile=src/lmon/__init__.py
+    cur=$(sed -n "s/^VERSION = '\([0-9]*\.[0-9]*\.[0-9]*\)'.*/\1/p" "$vfile")
+    [ -n "$cur" ] || die "no VERSION = 'X.Y.Z' line in $vfile"
     IFS=. read -r ma mi pa <<EOF
 $cur
 EOF
@@ -113,8 +114,8 @@ EOF
 
     # ---- write VERSION and CHANGELOG.md
     url=$(git remote get-url origin 2>/dev/null | sed -e 's#^git@github.com:#https://github.com/#' -e 's#\.git$##' || true)
-    sed "s/^VERSION = '[0-9]*\.[0-9]*\.[0-9]*'/VERSION = '$new'/" lmon > lmon.tmp
-    cat lmon.tmp > lmon && rm -f lmon.tmp   # keep the file's mode
+    sed "s/^VERSION = '[0-9]*\.[0-9]*\.[0-9]*'/VERSION = '$new'/" "$vfile" > "$vfile.tmp"
+    cat "$vfile.tmp" > "$vfile" && rm -f "$vfile.tmp"   # keep the file's mode
     awk -v ver="$new" -v date="$date" -v notes="$notes" -v url="$url" '
         function emit_notes(   l) { while ((getline l < notes) > 0) print l; close(notes) }
         /^## \[Unreleased\]/ && !done {
@@ -131,10 +132,10 @@ EOF
             if (!done) exit 3
             if (!linked && url != "") print "[" ver "]: " url "/releases/tag/v" ver
         }' CHANGELOG.md > CHANGELOG.md.tmp \
-        || { rm -f CHANGELOG.md.tmp; git checkout -- lmon; die "CHANGELOG.md has no '## [Unreleased]' heading"; }
+        || { rm -f CHANGELOG.md.tmp; git checkout -- "$vfile"; die "CHANGELOG.md has no '## [Unreleased]' heading"; }
     mv CHANGELOG.md.tmp CHANGELOG.md
 
-    restore() { git checkout -- lmon CHANGELOG.md; }
+    restore() { git checkout -- "$vfile" CHANGELOG.md; }
     if [ "$yes" = 0 ] && [ -t 0 ]; then
         "${VISUAL:-${EDITOR:-vi}}" CHANGELOG.md || { restore; die "editor failed; nothing released"; }
         printf 'Commit, tag %s%s? [y/N] ' "$tag" "$( [ "$push" = 1 ] && echo ' and push' )"
@@ -146,7 +147,7 @@ EOF
     fi
 
     # ---- commit, tag, push
-    git add lmon CHANGELOG.md
+    git add "$vfile" CHANGELOG.md
     git commit -q -m "Release $new"
     { echo "lmon $new"; echo; cat "$notes"; } | git tag -a "$tag" -F -
     echo "committed 'Release $new' and tagged $tag"

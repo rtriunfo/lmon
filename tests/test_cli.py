@@ -1,0 +1,180 @@
+"""Command line, keys, and end-to-end runs of ./lmon on this machine."""
+import io
+import os
+import subprocess
+import sys
+import time
+import unittest
+
+from fakesys import HERE, FakeTestCase, make_app, reference_machine
+from lmon import cli
+from lmon.app import App
+
+LAUNCHER = os.path.join(os.path.dirname(HERE), 'lmon')
+
+
+class ParseArgsTest(unittest.TestCase):
+    def test_values_and_forms(self):
+        o = cli.parse_args(['--interval', '2000', '--panels=cpu,ram', '--dump', '54X30'])
+        self.assertEqual((o.interval, o.panels, o.dump), (2000, 'cpu,ram', (54, 30)))
+
+    def test_interval_is_clamped(self):
+        self.assertEqual(cli.parse_args(['--interval', '10']).interval, 250)
+        self.assertEqual(cli.parse_args(['--interval=99999']).interval, 5000)
+
+    def test_errors(self):
+        for argv in (['--bogus'], ['--interval'], ['--interval', 'x'], ['--dump', '54']):
+            with self.assertRaises(cli.UsageError):
+                cli.parse_args(argv)
+
+
+class MainTest(FakeTestCase):
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        factory = lambda interval: make_app(self.root, reference_machine, hostname='miniserver')
+        code = cli.main(argv, out, err, app_factory=factory)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_version_and_help(self):
+        code, out, _ = self.run_main(['--version'])
+        self.assertEqual((code, out.split()[0]), (0, 'lmon'))
+        code, out, _ = self.run_main(['--help'])
+        self.assertTrue(out.startswith('usage: lmon'))
+
+    def test_usage_error_exits_2(self):
+        code, _, err = self.run_main(['--nope'])
+        self.assertEqual(code, 2)
+        self.assertIn('usage:', err)
+
+    def test_list_panels(self):
+        code, out, _ = self.run_main(['--list-panels'])
+        self.assertEqual(code, 0)
+        self.assertEqual([ln.split()[0] for ln in out.splitlines()],
+                         ['cpu', 'ram', 'swap', 'load', 'netrx', 'nettx', 'diskr', 'diskw'])
+
+    def test_panels_flag(self):
+        code, out, err = self.run_main(['--panels', 'load,cpu,gpu', '--list-panels'])
+        self.assertEqual([ln.split()[0] for ln in out.splitlines()], ['load', 'cpu'])
+        self.assertIn("'gpu' not detected", err)
+        code, _, err = self.run_main(['--panels', 'bogus'])
+        self.assertEqual(code, 2)
+        self.assertIn('valid ids', err)
+
+
+class FakeCurses:
+    KEY_DOWN, KEY_UP, KEY_NPAGE, KEY_PPAGE = 258, 259, 338, 339
+
+
+class KeysTest(FakeTestCase):
+    def setUp(self):
+        super().setUp()
+        self.app = make_app(self.root, reference_machine)
+
+    def key(self, k, visible=4):
+        return cli.handle_key(self.app, ord(k) if isinstance(k, str) else k, FakeCurses, visible)
+
+    def test_quit_keys(self):
+        for k in ('q', 'Q', 27):
+            self.assertFalse(self.key(k))
+
+    def test_sort_cycle_skips_gpu_without_column(self):
+        seen = []
+        for _ in range(3):
+            self.key('s')
+            seen.append(self.app.sort)
+        self.assertEqual(seen, ['mem', 'pid', 'cpu'])
+        self.app.gpu_col = True
+        self.key('s')
+        self.key('s')
+        self.assertEqual(self.app.sort, 'gpu')
+
+    def test_scrolling_clamps(self):
+        self.key(FakeCurses.KEY_NPAGE)
+        self.assertEqual(self.app.scroll, 10)
+        for _ in range(100):
+            self.key(FakeCurses.KEY_NPAGE)
+        self.assertEqual(self.app.scroll, 202 - 4)    # last row stays at the bottom
+        self.key('k')
+        self.assertEqual(self.app.scroll, 202 - 5)
+        for _ in range(50):
+            self.key(FakeCurses.KEY_PPAGE)
+        self.assertEqual(self.app.scroll, 0)
+
+    def test_sort_change_resets_scroll(self):
+        self.key('j')
+        self.key('s')
+        self.assertEqual(self.app.scroll, 0)
+
+    def test_interval_keys(self):
+        self.key('+')
+        self.key('=')
+        self.assertEqual(self.app.interval, 1500)
+        for _ in range(30):
+            self.key('-')
+        self.assertEqual(self.app.interval, 250)
+        for _ in range(30):
+            self.key('+')
+        self.assertEqual(self.app.interval, 5000)
+
+
+class EndToEndTest(unittest.TestCase):
+    """Runs the real ./lmon against this machine's /proc and /sys."""
+
+    def run_lmon(self, *args):
+        return subprocess.run([sys.executable, LAUNCHER] + list(args), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+
+    def test_dump_sizes(self):
+        for w, h, per_row in ((54, 50, 4), (38, 34, 2), (160, 50, 4)):
+            r = self.run_lmon('--dump', '%dx%d' % (w, h))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            lines = r.stdout.rstrip('\n').split('\n')
+            self.assertEqual(len(lines), h)
+            self.assertTrue(all(len(ln) == w for ln in lines), 'line width != %d' % w)
+            self.assertEqual(lines[1].count('╭'), per_row)
+
+    def test_list_panels_has_the_core_panels(self):
+        r = self.run_lmon('--list-panels')
+        got = [ln.split()[0] for ln in r.stdout.splitlines()]
+        for pid in ('cpu', 'ram', 'netrx', 'nettx', 'diskr', 'diskw'):
+            self.assertIn(pid, got)
+
+    @unittest.skipUnless(hasattr(os, 'fork'), 'needs a pty')
+    def test_live_mode_starts_and_quits(self):
+        import pty
+        import select
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.environ['TERM'] = 'xterm-256color'
+            os.execv(sys.executable, [sys.executable, LAUNCHER])
+        out = b''
+        try:
+            end = time.time() + 5
+            while time.time() < end and b'proc' not in out:
+                if select.select([fd], [], [], 0.2)[0]:
+                    out += os.read(fd, 65536)
+            self.assertIn(b'proc', out)
+            os.write(fd, b'q')
+            end = time.time() + 5
+            while time.time() < end:
+                done, status = os.waitpid(pid, os.WNOHANG)
+                if done:
+                    self.assertEqual(os.WEXITSTATUS(status), 0)
+                    return
+                if select.select([fd], [], [], 0.1)[0]:
+                    try:
+                        os.read(fd, 65536)
+                    except OSError:
+                        pass
+            self.fail('lmon did not quit on q')
+        finally:
+            try:
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+            except (ProcessLookupError, ChildProcessError):
+                pass
+            os.close(fd)
+
+
+if __name__ == '__main__':
+    unittest.main()

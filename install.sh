@@ -1,6 +1,9 @@
 #!/bin/sh
 # install.sh - install or update lmon from this checkout.
 #
+# It bundles the package in src/lmon into one executable file (build.py) and
+# installs that file as lmon.
+#
 #   ./install.sh            install or update ~/.local/bin/lmon
 #   ./install.sh --pull     git pull first, then install
 #   ./install.sh --uninstall
@@ -69,14 +72,14 @@ main() {
     build=
     if [ "$isgit" = 1 ]; then
         build=$(git -C "$here" rev-parse --short HEAD)
-        git -C "$here" diff --quiet HEAD -- lmon || build="$build-dirty"
+        [ -z "$(git -C "$here" status --porcelain -- src build.py)" ] || build="$build-dirty"
     fi
 
+    # Bundle src/lmon into one executable file (see build.py).
     mkdir -p "$dir"
     tmp=$(mktemp "$dir/.lmon.XXXXXX")
     trap 'rm -f "$tmp"' EXIT
-    sed "s/^BUILD = '[^']*'/BUILD = '$build'/" "$here/lmon" > "$tmp"
-    chmod 755 "$tmp"
+    python3 "$here/build.py" "$tmp" "$build" || die "build failed"
 
     # Smoke test before replacing anything.
     new=$("$tmp" --version) || die "the new lmon failed to start"

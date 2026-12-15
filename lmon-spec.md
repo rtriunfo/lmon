@@ -1,7 +1,7 @@
 lmon spec: portable phone-friendly Linux system monitor
 15 Dec 2026 · @Roberto Triunfo
 Overview
-lmon is a single-file terminal system monitor for Linux. It shows a grid of metric boxes with bar-history graphs above a process list, readable on a phone over SSH. This spec covers rebuilding it on any Linux machine and adding panels for whatever GPU and sensors that machine has.
+lmon is a terminal system monitor for Linux that installs as a single executable file. It shows a grid of metric boxes with bar-history graphs above a process list, readable on a phone over SSH. This spec covers rebuilding it on any Linux machine and adding panels for whatever GPU and sensors that machine has.
 The reference build is ~/.local/bin/lmon on miniserver (VMware VM, 2 CPUs, 5.3 GB, no GPU or sensors). It is about 300 lines of Python.
 Constraints
 • Python 3.8+ standard library only: curses, os, time, socket, collections, locale, threading, ctypes (NVML) and subprocess (nvidia-smi fallback). No psutil, no pip installs.
@@ -26,7 +26,7 @@ The screen has three parts top to bottom: a one-line header, a grid of metric bo
 │ 2136285 btm                             2.0     6M │
 │ 2137018 python3 /home/triunfr/.local…   1.0    15M │
 ╰─ q quit │ s sort │ ↑↓ scroll │ -/+ 1000ms ─────────╯
-The render shows the panel set, order, widths, title format and number formats that the rebuild must reproduce. In two places the old build breaks the rules below, and the rules win. First, its grid rows are 5 and 3 tall; the rules give 3 and 3 at 54x14. Second, its RAM bars show about 54%; 16% on 3 rows is a single ▄. Recapture this render from the rebuilt lmon (--dump 54x14) once it passes the acceptance criteria.
+The render shows the panel set, order, widths, title format and number formats that the rebuild must reproduce. In two places the old build breaks the rules below, and the rules win. First, its grid rows are 5 and 3 tall; the rules give 3 and 3 at 54x14. Second, its RAM bars show about 54%; 16% on 3 rows is a single ▄. Recapture this render from the rebuilt lmon (--dump 54x14) once it passes the acceptance criteria. The test suite already draws the same machine by the rules: tests/snapshots/reference_54x14.txt is the expected frame.
 Header:  one space, then <hostname> (<N> CPU · <RAM total>) · up <uptime> in bold, cut to the screen width with …. On an NVIDIA machine, append the GPU name with any leading NVIDIA and GeForce words removed: · RTX 4070. AMD and Intel GPUs have no reliable name source without lspci, so nothing is appended for them. While a battery is discharging, append its rate: · 8.4W.
 Grid
 • Boxes per row: 4 when the width is at least 44 columns, otherwise 2. The panel count is variable (see Panel auto-detection); a short last row is left-aligned.
@@ -316,7 +316,21 @@ Testing: --dump is the main test hook. The live mode needs a real terminal, and 
 • lmon --list-panels: every expected GPU and sensor panel is listed, and missing ones are absent, not zero
 • On an NVIDIA machine, --dump shows real GPU values (not empty bars), so the dump waits up to 2 s for the first GPU result
 • On a GPU machine, run a GPU load (for example glxgears or a CUDA job) and confirm the GPU % and GPU W bars rise within 2 samples.
-Install: run ./install.sh from the git checkout (./install.sh --pull to update). It checks the Python version, writes the git commit into the BUILD line of the copy, smoke-tests it with --version and --dump, then atomically replaces ~/.local/bin/lmon. Copying the file to ~/.local/bin/lmon and running chmod +x also works. Make sure ~/.local/bin is on PATH. No root and no packages are needed. NVIDIA panels use the driver's own libnvidia-ml.so.1, or its nvidia-smi as a fallback.
+Code layout: the source is a package in src/lmon/, one module per concern:
+• fs: every /proc and /sys read goes through it, so tests can point it at a fake tree
+• fmt: number and text formats
+• system: the core panels
+• gpu and nvidia: GPU detection and sampling
+• sensors
+• procs: the process table and per-process GPU use
+• media: the TX panel
+• panels: detection, priority, titles and scales
+• app: start-up probing and sampling
+• render: layout and drawing
+• cli: options, --dump and the live curses view
+./lmon at the repository root runs the package from the checkout. build.py bundles it into one executable zipapp (still standard library only), byte-for-byte reproducible from the same sources.
+Install: run ./install.sh from the git checkout (./install.sh --pull to update). It checks the Python version, builds the single file with the git commit written into lmon.BUILD, smoke-tests it with --version and --dump, then atomically replaces ~/.local/bin/lmon. Make sure ~/.local/bin is on PATH. No root and no packages are needed. NVIDIA panels use the driver's own libnvidia-ml.so.1, or its nvidia-smi as a fallback.
+Unit tests: python3 -m unittest discover -s tests runs the suite (standard library unittest, about 10 s). Tests build fake /proc and /sys trees in temporary directories (tests/fakesys.py), including the reference miniserver and an Intel media server. Whole frames are compared with snapshot files in tests/snapshots/; after an intended change to the screen, regenerate them with UPDATE_SNAPSHOTS=1 and review the diff. The suite also drives the real ./lmon (--dump, --list-panels and a live run in a pseudo-terminal), and runs build.py, install.sh and release.sh in temporary folders and git repos.
 Acceptance criteria
 A build is done when every item below holds on the target machine.
 [ ] Runs as a normal user with only the Python standard library (plus the NVIDIA driver's NVML or nvidia-smi on NVIDIA machines).

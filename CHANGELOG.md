@@ -11,6 +11,9 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 ## [Unreleased]
 
 - Add `release.sh` to cut releases: bump the version, write the changelog entry, commit, tag and push.
+- Split the code into a package of small modules in `src/lmon/`. `./lmon` runs it from the checkout. `install.sh` still installs a single executable file, now bundled by `build.py`. Behaviour and output are unchanged.
+- Add a test suite (`python3 -m unittest discover -s tests`, standard library only), with fake `/proc` and `/sys` trees and screen snapshots.
+- The version now lives in `src/lmon/__init__.py`.
 
 ## [1.0.0] - 2026-12-15
 
