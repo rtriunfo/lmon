@@ -6,6 +6,12 @@ lmon uses [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 - **MINOR**: a new feature that keeps existing use working, such as a new panel, flag or data source
 - **PATCH**: a bug fix or small change with no new features
 
+Note changes under **Unreleased** as you make them. `./release.sh` turns that section into the next version's entry.
+
+## [Unreleased]
+
+- Add `release.sh` to cut releases: bump the version, write the changelog entry, commit, tag and push.
+
 ## [1.0.0] - 2026-12-15
 
 First release, built from `lmon-spec.md`.

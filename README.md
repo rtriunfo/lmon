@@ -140,14 +140,29 @@ The process table lists every process with PID, name and arguments, CPU % and me
 
 lmon follows [semantic versioning](https://semver.org). The version lives in the `VERSION` line near the top of `lmon`, and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release is a git tag such as `v1.0.0`.
 
-To release a new version:
+To release a new version, use `release.sh` from a clean, up-to-date `main`:
 
-1. Bump `VERSION` in `lmon`: the patch number for fixes, the minor number for new features, the major number for changes that break existing use.
-2. Add a section for it at the top of `CHANGELOG.md`.
-3. Commit, tag and push:
+```sh
+./release.sh patch      # bug fixes:             1.0.0 -> 1.0.1
+./release.sh minor      # new features:          1.0.0 -> 1.1.0
+./release.sh major      # breaks existing use:   1.0.0 -> 2.0.0
+./release.sh 1.4.0      # an exact version
+```
 
-   ```sh
-   git commit -am "Release 1.1.0"
-   git tag -a v1.1.0 -m "lmon 1.1.0"
-   git push --follow-tags
-   ```
+It does the following:
+
+1. Checks that you're on `main`, have no uncommitted changes, aren't behind GitHub, and that the new tag doesn't exist yet.
+2. Bumps `VERSION` in `lmon`.
+3. Moves the **Unreleased** notes in `CHANGELOG.md` into a new section for the version, dated today. If Unreleased is empty, it uses the commit messages since the last release instead.
+4. Opens the changelog in your editor (`$VISUAL` or `$EDITOR`, else `vi`) so you can polish the notes, then asks for confirmation. Answering no undoes the changes.
+5. Commits `Release X.Y.Z`, tags `vX.Y.Z` and pushes both.
+
+Then run `./install.sh` on each machine to pick up the new version.
+
+| Option | Effect |
+|---|---|
+| `--dry-run` | Show the new version and release notes, change nothing |
+| `--yes` | Skip the editor and the confirmation (for scripts) |
+| `--no-push` | Commit and tag locally only; push later with `git push --follow-tags` |
+
+Tip: as you make changes, add a line for each under **Unreleased** in `CHANGELOG.md`. That gives better release notes than commit messages.
