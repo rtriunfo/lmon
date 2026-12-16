@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- `release.sh` now publishes a GitHub release with the built `lmon` attached, and `./release.sh --github vX.Y.Z` publishes one for an existing tag.
+
 ## [1.2.0] - 2026-12-16
 
 - Wide screens at least 30 rows tall show up to 16 panels in 4 rows (was 12). The process table gets shorter instead of the boxes, so running with sudo no longer drops LOAD, DISK R, DISK W and FAN.

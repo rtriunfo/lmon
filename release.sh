@@ -1,11 +1,13 @@
 #!/bin/sh
 # release.sh - cut a new lmon release: bump VERSION in src/lmon/__init__.py,
-# update CHANGELOG.md, commit, tag vX.Y.Z and push.
+# update CHANGELOG.md, commit, tag vX.Y.Z, push, and publish a GitHub release
+# (notes from the changelog, the built lmon attached) when gh is logged in.
 #
 #   ./release.sh patch          1.0.0 -> 1.0.1
 #   ./release.sh minor          1.0.0 -> 1.1.0
 #   ./release.sh major          1.0.0 -> 2.0.0
 #   ./release.sh 1.4.0          an exact version
+#   ./release.sh --github v1.2.0  publish the GitHub release for an existing tag
 #
 # Release notes come from the "## [Unreleased]" section of CHANGELOG.md. If
 # that section is empty, the commit subjects since the last tag are used.
@@ -13,16 +15,60 @@
 usage() {
     cat <<EOF
 usage: ./release.sh patch|minor|major|X.Y.Z [--dry-run] [--yes] [--no-push]
+       ./release.sh --github vX.Y.Z
 
   --dry-run  show what would happen and change nothing
   --yes      don't open the editor or ask for confirmation
   --no-push  commit and tag locally, but don't push
+  --github   only publish the GitHub release for an already pushed tag,
+             with that version's CHANGELOG.md section as notes
 EOF
 }
 
 die() {
     echo "release.sh: $*" >&2
     exit 1
+}
+
+# gh_release TAG VERSION NOTES_FILE - publish a GitHub release for a pushed tag,
+# with the built zipapp attached as "lmon". Skipped (with a hint) without gh.
+gh_release() {
+    case $(git remote get-url origin 2>/dev/null) in
+        *github.com[:/]*) ;;
+        *) echo "origin is not on GitHub; no GitHub release"; return 0 ;;
+    esac
+    if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
+        echo "gh not installed or not logged in; skipped the GitHub release"
+        echo "  (later: gh release create $1 --title 'lmon $2' --notes-file <notes>)"
+        return 0
+    fi
+    rdir=$(mktemp -d)
+    commit=$(git rev-parse --short "$1^{commit}")
+    git archive "$1" | tar -x -C "$rdir"
+    if [ -f "$rdir/build.py" ]; then
+        python3 "$rdir/build.py" "$rdir/lmon.out" "$commit" >/dev/null
+    else
+        cp "$rdir/lmon" "$rdir/lmon.out"   # before 1.1.0 lmon was one script
+    fi
+    mkdir "$rdir/asset" && mv "$rdir/lmon.out" "$rdir/asset/lmon" && chmod 755 "$rdir/asset/lmon"
+    gh release create "$1" "$rdir/asset/lmon" --verify-tag --title "lmon $2" --notes-file "$3" \
+        && echo "published GitHub release $1" \
+        || echo "gh release create failed; the tag is pushed, retry by hand"
+    rm -rf "$rdir"
+}
+
+# github_only vX.Y.Z - publish the release for an existing tag.
+github_only() {
+    set -eu
+    cd "$(dirname "$0")"
+    tag=$1; ver=${tag#v}
+    git rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "no tag $tag"
+    notes=$(mktemp)
+    trap 'rm -f "$notes"' EXIT
+    awk -v h="## [$ver]" 'index($0, h) == 1 {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md \
+        | sed -e '/./,$!d' -e '/^\[[0-9.]*\]: /d' > "$notes"
+    grep -q '[^[:space:]]' "$notes" || die "CHANGELOG.md has no notes for $ver"
+    gh_release "$tag" "$ver" "$notes"
 }
 
 main() {
@@ -38,6 +84,9 @@ main() {
             --dry-run) dry=1 ;;
             --yes|-y) yes=1 ;;
             --no-push) push=0 ;;
+            --github)
+                [ $# -ge 2 ] || { usage >&2; exit 2; }
+                github_only "$2"; exit $? ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 2 ;;
         esac
@@ -154,6 +203,7 @@ EOF
     if [ "$push" = 1 ]; then
         git push -q --follow-tags origin main
         echo "pushed to origin"
+        gh_release "$tag" "$new" "$notes"
     else
         echo "not pushed; run: git push --follow-tags"
     fi

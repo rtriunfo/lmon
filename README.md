@@ -221,6 +221,7 @@ It does the following:
 3. Moves the **Unreleased** notes in `CHANGELOG.md` into a new section for the version, dated today. If Unreleased is empty, it uses the commit messages since the last release instead.
 4. Opens the changelog in your editor (`$VISUAL` or `$EDITOR`, else `vi`) so you can polish the notes, then asks for confirmation. Answering no undoes the changes.
 5. Commits `Release X.Y.Z`, tags `vX.Y.Z` and pushes both.
+6. Publishes a GitHub release for the tag (needs `gh` logged in), with the notes and the built `lmon` file attached. To publish or retry one for a tag that already exists, use `./release.sh --github vX.Y.Z`.
 
 Then run `./install.sh` on each machine to pick up the new version.
 
