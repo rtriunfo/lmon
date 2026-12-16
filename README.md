@@ -39,6 +39,19 @@ The repository is private, so cloning needs GitHub access: run `gh auth login` f
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
+### Install from a GitHub release
+
+Each [release](https://github.com/rtriunfo/lmon/releases) has the built `lmon` file attached, so you can install it without cloning or building. It's the same single executable `install.sh` produces. Because the repository is private, download it with `gh` (after `gh auth login`):
+
+```sh
+mkdir -p ~/.local/bin
+gh release download --repo rtriunfo/lmon --pattern lmon --dir ~/.local/bin --clobber
+chmod +x ~/.local/bin/lmon
+lmon --version
+```
+
+That gets the latest release; put a tag such as `v1.2.0` after `download` to get a specific version. Run the same commands again to update. For a root-owned copy to use with sudo, download into a temporary folder and `sudo install -m 755 lmon /usr/local/bin/lmon`.
+
 ### Update
 
 ```sh
