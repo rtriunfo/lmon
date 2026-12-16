@@ -5,6 +5,7 @@ from .fmt import DASH, fmt_bytes, fmt_watts
 from .gpu import IntelGPU
 
 HIST = 400   # samples kept per panel
+POWER_FLOOR = 5.0   # watts: power graphs without a known limit never scale below this
 
 # The panel table (lmon-spec.md, Panel auto-detection): id and priority, in table
 # order. Lower priorities are kept first when the cap is reached; ties go by table order.
@@ -181,7 +182,9 @@ def scale(p, visible, ncpu):
         return float(ncpu)
     if k == 'rate':
         return max(vmax, 1024.0)
-    if k in ('power', 'mhz', 'fan'):
+    if k == 'power':
+        return p.lim or max(vmax, POWER_FLOOR)
+    if k in ('mhz', 'fan'):
         return p.lim or vmax or 1.0
     if k == 'tx':
         return max(vmax, 4.0)

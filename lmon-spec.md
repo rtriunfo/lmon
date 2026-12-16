@@ -49,7 +49,7 @@ Graph algorithm
 1.  Keep a 400-sample ring buffer per metric, pre-filled with zeros.
 2.  Graph area = box interior with 1 column padding each side (no padding if the box is under 10 wide).
 3.  Plot the last gw samples right-aligned, newest at the right edge, one column per sample.
-4.  Scale: percentages against 100; load against CPU count; temperature against 100 °C; power against the device's power limit if known, else the visible max; rates against max(visible max, 1 KiB/s); fan against fanN_max when the chip reports it, else the highest RPM seen; GPU MHz against the maximum clock. Clamp the fraction to 0–1.
+4.  Scale: percentages against 100; load against CPU count; temperature against 100 °C; power against the device's power limit if known, else max(visible max, 5 W), so an idle reading such as 0.1 W stays a small bar; rates against max(visible max, 1 KiB/s); fan against fanN_max when the chip reports it, else the highest RPM seen; GPU MHz against the maximum clock. Clamp the fraction to 0–1.
 5.  Bar height in eighths = round(fraction × rows × 8), at least 1 if the value is above 0. Draw full █ cells bottom-up, then one partial from  ▁▂▃▄▅▆▇ for the remainder. Bars are green.
 6.  A sample with no value (shown as –) pushes 0 into the ring buffer.
 Number formats: bytes in 1024 steps with B/K/M/G/T suffixes; B/K/M as integers, G/T with one decimal under 100 (711M, 12.3G). Rates use the same format without /s. Percentages are integers (16%). Load has two decimals (0.01). Temperatures are integer degrees (54°), power has one decimal under 100 W (12.4W, 180W), fan RPM and GPU MHz are integers. Uptime is Xd Yh, or Xh Ym under a day.

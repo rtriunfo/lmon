@@ -142,6 +142,8 @@ class ScaleTest(unittest.TestCase):
         self.assertEqual(scale('rate', [10, 5000]), 5000.0)
         self.assertEqual(scale('power', [10, 50], lim=200.0), 200.0)
         self.assertEqual(scale('power', [10, 50]), 50.0)        # no limit: visible max
+        self.assertEqual(scale('power', [0.1, 0.3]), 5.0)       # ...but at least 5 W
+        self.assertEqual(scale('power', []), 5.0)
         self.assertEqual(scale('fan', [1183], lim=6100), 6100)
         self.assertEqual(scale('tx', [1]), 4.0)
 
