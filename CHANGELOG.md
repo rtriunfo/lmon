@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
 - Wide screens at least 30 rows tall show up to 16 panels in 4 rows (was 12). The process table gets shorter instead of the boxes, so running with sudo no longer drops LOAD, DISK R, DISK W and FAN.
 
 ## [1.1.0] - 2026-12-16
@@ -41,5 +43,6 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.2.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.2.0
 [1.1.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.0.0
