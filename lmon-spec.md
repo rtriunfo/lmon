@@ -5,7 +5,7 @@ lmon is a terminal system monitor for Linux that installs as a single executable
 The reference build is ~/.local/bin/lmon on miniserver (VMware VM, 2 CPUs, 5.3 GB, no GPU or sensors). It is about 300 lines of Python.
 Constraints
 • Python 3.8+ standard library only: curses, os, time, socket, collections, locale, threading, ctypes (NVML) and subprocess (nvidia-smi fallback). No psutil, no pip installs.
-• Runs as a normal user. Never requires root; a source that needs root is skipped.
+• Runs as a normal user. Never requires root; a source that needs root is skipped. Run with sudo (or after a udev rule makes RAPL readable), lmon adds the root-only panels: power (CPU W, GPU W for the integrated Intel GPU, PWR) and the Intel video engines (VID). As root the per-process GPU column also covers other users' processes.
 • Reads kernel interfaces (/proc, /sys) directly. The only allowed subprocess is nvidia-smi, for NVIDIA GPUs.
 • Degrades gracefully: a file, driver or sensor that is missing at start-up has no panel, and one that disappears later shows –. Neither crashes the app.
 • Total sampling cost stays under 2% of one core at the 1000 ms default interval, counting any helper process lmon starts (so nvidia-smi is a fallback, not the main NVIDIA path).
@@ -116,11 +116,12 @@ Intel (i915 or xe driver)
   – xe: device/tile0/gt0/gtidle/idle_residency_ms
   The figure measures how long the GPU was awake, which is a little above true engine busy time, but it rises and falls with GPU load. The panel label is GPU, as for other vendors. Verified on an OptiPlex 7060 (UHD 630, i915, kernel 7.0): about 1% while idle.
 • Fallback when no sleep counter exists: show the clock as GPU MHz. Use gt_act_freq_mhz against gt_max_freq_mhz under the card (i915), or device/tile0/gt0/freq0/act_freq and max_freq (xe). The current clock reads 0 while the GPU sleeps.
-• Integrated Intel GPUs have no VRAM, temperature or power readings without root (their power is in the root-only RAPL uncore domain), so they get only the GPU panel.
+• Integrated Intel GPUs have no VRAM or temperature readings, and their power is in the root-only RAPL uncore domain. Without root they get only the GPU panel. When RAPL is readable, the uncore counter becomes the GPU W panel of the Intel GPU at PCI 0000:00:02.0 (always the integrated one), unless that GPU reports power itself.
+• Video engines (VID panel): the i915 PMU counts busy nanoseconds per engine. vcsN is the video codec engine (decode and encode; what Quick Sync, VAAPI and Plex hardware transcodes use) and vecsN is video enhancement (scaling, colour conversion, tone mapping). Open each vcsN-busy and vecsN-busy event once at start-up with perf_event_open (type from /sys/bus/event_source/devices/<pmu>/type, config from events/<engine>-busy, pid −1, cpu from cpumask, counting not sampling), via ctypes and the raw syscall. The PMU is i915 for the integrated GPU and i915_<pci address with : replaced by _> for a discrete card. VID % = the busiest video engine's Δbusy ns ÷ Δelapsed ns × 100, clamped to 0–100. Opening needs root, CAP_PERFMON or perf_event_paranoid ≤ 0; when any event fails to open, close the others and leave the panel out. The xe driver's PMU uses different events and is not supported yet. VID answers directly whether a transcode is on the hardware encoder: TX says hw and VID rises.
 • Per-process busy time for the user's own GPU clients comes from /proc/<pid>/fdinfo (see GPU column sources).
 Several GPUs: one set of panels per GPU, labelled GPU0, GPU1 and so on. Only use the bare label GPU when there is a single card.
 Sensors
-Temperatures, fans and batteries come from sysfs, readable without root. CPU power usually needs root on current kernels, so it is optional. Read every sensor path once at start-up, keep the ones that return a number, and re-read only those each sample.
+Temperatures, fans and batteries come from sysfs, readable without root. Power usually needs root on current kernels, so it is optional. Read every sensor path once at start-up, keep the ones that return a number, and re-read only those each sample.
 Temperatures: /sys/class/hwmon/hwmon*/. name identifies the chip; tempN_input is in millidegrees C; tempN_label names the reading. Pick the CPU temperature in this order:
 1.  coretemp (Intel), the input labelled Package id 0
 2.  k10temp (AMD), Tdie, else Tctl. Tctl carries a +20 or +27 °C offset on some Ryzen and Threadripper parts, and the kernel only exposes Tdie when such an offset exists.
@@ -129,7 +130,11 @@ Temperatures: /sys/class/hwmon/hwmon*/. name identifies the chip; tempN_input is
 5.  acpitz, as a last resort
 Also show nvme (Composite reading) as an NVMe panel when it is present. With several NVMe drives, show the hottest one each sample.
 Fans: fanN_input (RPM) on motherboard chips such as nct6775, it87 or thinkpad (not GPU chips, see NVIDIA). Show one FAN panel whose value is the fastest of the kept fans in each sample. Scale it against that fan's fanN_max when the chip reports one above 0 (dell_smm does, for example 6100), else against the highest RPM seen. Skip fans that read 0 at start-up; this also hides laptop fans that are stopped at start-up.
-CPU power: /sys/class/powercap/intel-rapl:0/energy_uj (also present on AMD Zen). It is a cumulative microjoule counter, so watts = ΔµJ ÷ Δs ÷ 10⁶. Handle wrap-around using max_energy_range_uj. Since kernel 5.10 this file is readable only by root (fix for CVE-2020-8694). Check os.access(path, os.R_OK) and leave the panel out when it fails.
+Power (RAPL): /sys/class/powercap/intel-rapl:* (also present on AMD Zen; amd-rapl:* is accepted too). Each directory is one domain, named by its name file: package-N (the whole CPU package, one per socket), core (the CPU cores), uncore (the integrated GPU on Intel client CPUs), dram (memory, on some CPUs) and psys (the whole platform, on some laptops). energy_uj is a cumulative microjoule counter, so watts = ΔµJ ÷ Δs ÷ 10⁶; handle wrap-around using max_energy_range_uj. Sum domains of the same name across sockets. Since kernel 5.10 these files are readable only by root (fix for CVE-2020-8694); check os.access(path, os.R_OK) and leave out the panels whose domains fail. Panels:
+• CPU W: core, else package when there is no core domain.
+• GPU W of the integrated Intel GPU: uncore (see Intel).
+• PWR: psys when present, else package + dram. Left out when it would only repeat CPU W (package is the only domain). This is the chip and memory, not wall power: disks, fans and the power supply are not counted.
+To get the power panels without running lmon as root, a udev rule can make the counters readable at every boot: SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/chmod 0444 /sys%p/energy_uj". This re-opens the side channel the kernel closed, so it is the owner's choice; it is reasonable on a single-user home server.
 Battery: every /sys/class/power_supply/* whose type file reads Battery and whose scope (if present) is not Device; the second rule skips mouse and headset batteries. Names vary (BAT0, BAT1, BATT, CMB0). With several batteries, show one BAT panel with capacity averaged weighted by energy_full. Show capacity (%) as a BAT panel with a one-character status suffix: ↑ Charging, ↓ Discharging, = Full, nothing for Not charging or Unknown, as in BAT 82% ↓. Discharge rate = power_now (µW), else current_now × voltage_now ÷ 10¹², shown in the header as watts while discharging.
 Media transcodes
 The TX panel counts running media transcodes and says whether they use the GPU. It is meant for media servers (Plex, Jellyfin, Emby), where GPU % alone shows that the GPU is busy but not whether the transcodes are on the GPU or fell back to the CPU.
@@ -142,7 +147,7 @@ The TX panel counts running media transcodes and says whether they use the GPU. 
 • Title: TX <count> <kind>, where kind is hw (no sw jobs, at least one hw), sw (at least one sw, no hw), mix (both) or cp (only copies); nothing when the count is 0. Examples: TX 0, TX 1 hw, TX 2 mix. The value is yellow when kind is sw or mix, because a CPU fallback is usually unintended; otherwise green.
 • Graph: the count, scaled against max(visible max, 4).
 • Limits: a plain ffmpeg run by hand also counts. The hw/sw classification depends on the command line, so it can't tell a hardware decode with a software encode apart from a full hardware transcode.
-Panel labels and units: CPU °C (shown as CPU 54°), NVMe 41°, FAN 1200, CPU 12.4W, GPU 180W, BAT 82%, TX 1 hw.
+Panel labels and units: CPU °C (shown as CPU 54°), NVMe 41°, FAN 1200, CPU 12.4W, GPU 180W, PWR 10.3W, VID 40%, BAT 82%, TX 1 hw.
 Panel auto-detection
 At start-up, probe every source once and build the panel list from what works. Pick the highest-priority panels up to the cap: 12 panels when the screen is 44 or more columns wide, 8 when narrower. Then lay them out in table order.
 Order
@@ -161,88 +166,98 @@ gpu
 a GPU was detected
 1
 3
+VID % (Intel video engines: Quick Sync encode, decode and scaling)
+vid
+the i915 video engine counters can be opened (root or CAP_PERFMON)
+2
+4
 RAM %
 ram
 always
 1
-4
+5
 VRAM
 vram
 the GPU reports VRAM (AMD, NVIDIA)
 2
-5
+6
 CPU °C
 cputemp
 a CPU temperature was found
 2
-6
+7
 GPU °C
 gputemp
 the GPU reports a temperature
 2
-7
+8
 CPU W
 cpuw
-RAPL is readable
-3
-8
-GPU W
-gpuw
-the GPU reports power
+a RAPL core or package counter is readable
 3
 9
+GPU W
+gpuw
+the GPU reports power (integrated Intel: RAPL uncore is readable)
+3
+10
+PWR
+pwr
+RAPL psys, or package plus core or dram, is readable
+3
+11
 TX
 tx
 a media server's or transcoder's command line is readable at start-up
 3
-10
+12
 SWAP
 swap
 always
 4
-11
+13
 LOAD
 load
 always
 4
-12
+14
 NET↓
 netrx
 always
 2
-13
+15
 NET↑
 nettx
 always
 2
-14
+16
 DISK R
 diskr
 always
-3
-15
+4
+17
 DISK W
 diskw
 always
-3
-16
+4
+18
 BAT
 bat
 a battery exists
 3
-17
+19
 FAN
 fan
 a fan reads above 0
 5
-18
+20
 NVMe °C
 nvme
 an nvme hwmon exists
 5
-A machine with no GPU or sensor panels therefore gets the reference order: CPU, RAM, SWAP, LOAD, NET↓, NET↑, DISK R, DISK W. With more than one GPU, the GPU, VRAM, GPU °C and GPU W entries each repeat once per GPU, in GPU order. When one priority level does not fit in the cap, keep its panels in table order until the cap is full.
+A machine with no GPU or sensor panels therefore gets the reference order: CPU, RAM, SWAP, LOAD, NET↓, NET↑, DISK R, DISK W. With more than one GPU, the GPU, VID, VRAM, GPU °C and GPU W entries each repeat once per GPU, in GPU order. When one priority level does not fit in the cap, keep its panels in table order until the cap is full. Example: the OptiPlex media server run with sudo has 16 panels. On a wide screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, GPU W, PWR, TX, SWAP, NET↓, NET↑ (LOAD, DISK R, DISK W and FAN are dropped). On a narrow screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, NET↓, NET↑. DISK R and DISK W share priority 4 with SWAP and LOAD, so they drop out before power.
 Re-probe only on start. A source that is missing at start-up has no panel. A source that stops answering later (driver unloaded, file permission changed) keeps its panel and shows – as its value; it must never crash the app.
-Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and their order exactly, ignoring priority and cap. It takes the ids from the table, plus net (netrx,nettx) and disk (diskr,diskw). On a multi-GPU machine, gpu means every GPU and gpu1 means only GPU1; the same goes for vram, gputemp and gpuw. An unknown id prints the valid ids and exits with status 2. A known id whose source was not detected is skipped with a warning on stderr; it is never shown as 0. --list-panels prints the detected panels with their ids and sources and exits.
+Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and their order exactly, ignoring priority and cap. It takes the ids from the table, plus net (netrx,nettx) and disk (diskr,diskw). On a multi-GPU machine, gpu means every GPU and gpu1 means only GPU1; the same goes for vid, vram, gputemp and gpuw. An unknown id prints the valid ids and exits with status 2. A known id whose source was not detected is skipped with a warning on stderr; it is never shown as 0. --list-panels prints the detected panels with their ids and sources and exits.
 Process table
 The process box lists every process, sorted by CPU by default. It adds a GPU column when the machine has an NVIDIA GPU, or when a scan has found at least one readable DRM client (see GPU column sources). Once shown, the column stays. A headless Intel or AMD machine therefore gets no column full of –. The title reads proc <count> ─ sort <key>, and the bottom border carries the key hints.
 Column
@@ -274,7 +289,7 @@ Cost: read stat for every process each sample, but cache cmdline by (pid, startt
 GPU column sources
 The column shows one kind of figure per machine. If the machine has an NVIDIA GPU, it shows GPU memory, headed GMEM, in byte format. Otherwise it shows busy %, headed GPU%. Sorting by gpu uses that figure.
 • NVIDIA: GPU memory per process from nvmlDeviceGetComputeRunningProcesses plus nvmlDeviceGetGraphicsRunningProcesses, summed over GPUs. The nvidia-smi fallback is --query-compute-apps (see GPU sources), which misses graphics processes. Inside containers, NVIDIA may report host PIDs that don't match /proc; those show –.
-• AMD and Intel: the standard DRM fdinfo interface. Only the user's own processes are readable without root; others show –.
+• AMD and Intel: the standard DRM fdinfo interface. Only the user's own processes are readable without root; others show –. As root, scan every process, so a media server's transcoder shows its own GPU use.
   – Finding clients: for each of the user's processes, readlink /proc/<pid>/fd/*, and read /proc/<pid>/fdinfo/<fd> only for links into /dev/dri/. Never read every fdinfo, because browsers hold thousands of fds. Redo this scan every 5 samples, and in between re-read only the fds already found.
   – Count each drm-client-id once per process, because several fds can share one client.
   – Busy ns: sum the drm-engine-<name> counters (AMD: gfx, compute, dec, enc, …; i915: render, copy, video, …). Busy % = Δns ÷ Δt, which can pass 100 across engines. The xe driver reports drm-cycles-<name> and drm-total-cycles-<name> instead: busy % = Δcycles ÷ Δtotal-cycles. Requires kernel 5.19 or later for i915; older kernels show –.
@@ -321,6 +336,7 @@ Code layout: the source is a package in src/lmon/, one module per concern:
 • fmt: number and text formats
 • system: the core panels
 • gpu and nvidia: GPU detection and sampling
+• pmu: Intel video engine use from the i915 perf counters
 • sensors
 • procs: the process table and per-process GPU use
 • media: the TX panel
@@ -342,3 +358,4 @@ A build is done when every item below holds on the target machine.
 [ ] At 54 columns, every panel title shows its full label, and its full value whenever label and value together are at most 11 characters (box width − 2 of the narrowest box). Longer ones, such as DISK W 1023K, are cut with … as the title rule says. At 38 columns, the layout switches to 2 boxes per row.
 [ ] Resizing the terminal re-lays out on the next frame without leftover characters.
 [ ] Every key in the keys table works, and q returns a clean shell prompt.
+[ ] Run as a normal user on a stock kernel, no power or VID panel appears. Run with sudo on an Intel machine, CPU W, GPU W (integrated GPU), PWR and VID appear, and --list-panels names their RAPL domains and i915 engines. During a Plex hardware transcode, TX shows hw and VID rises above 0; the transcoder's GPU column shows its own busy %.

@@ -6,10 +6,16 @@ from .gpu import IntelGPU
 
 HIST = 400   # samples kept per panel
 
-# Panel ids in table order (lmon-spec.md, Panel auto-detection).
-PANEL_IDS = ['cpu', 'gpu', 'ram', 'vram', 'cputemp', 'gputemp', 'cpuw', 'gpuw', 'tx', 'swap', 'load',
-             'netrx', 'nettx', 'diskr', 'diskw', 'bat', 'fan', 'nvme']
-GPU_IDS = ('gpu', 'vram', 'gputemp', 'gpuw')
+# The panel table (lmon-spec.md, Panel auto-detection): id and priority, in table
+# order. Lower priorities are kept first when the cap is reached; ties go by table order.
+TABLE = [('cpu', 1), ('gpu', 1), ('vid', 2), ('ram', 1), ('vram', 2), ('cputemp', 2),
+         ('gputemp', 2), ('cpuw', 3), ('gpuw', 3), ('pwr', 3), ('tx', 3), ('swap', 4),
+         ('load', 4), ('netrx', 2), ('nettx', 2), ('diskr', 4), ('diskw', 4), ('bat', 3),
+         ('fan', 5), ('nvme', 5)]
+PANEL_IDS = [pid for pid, _ in TABLE]
+PRIO = dict(TABLE)
+ORDER = {pid: i + 1 for i, pid in enumerate(PANEL_IDS)}
+GPU_IDS = ('gpu', 'vid', 'vram', 'gputemp', 'gpuw')
 GROUPS = {'net': ['netrx', 'nettx'], 'disk': ['diskr', 'diskw']}
 
 
@@ -37,46 +43,56 @@ class Panel:
         return 'Panel(%s %r)' % (self.id, self.label)
 
 
+def make(pid, label, kind, key, gi=0, source=''):
+    """A panel with its priority and order from TABLE."""
+    return Panel(pid, label, kind, key, PRIO[pid], ORDER[pid], gi, source)
+
+
 def build_panels(vals, gpus, sensors, tx_src):
     """Every panel whose source answered at start-up, in table order."""
     v = vals
-    P = [Panel('cpu', 'CPU', 'pct', 'cpu', 1, 1, source='/proc/stat'),
-         Panel('ram', 'RAM', 'pct', 'ram', 1, 3, source='/proc/meminfo'),
-         Panel('swap', 'SWAP', 'pct', 'swap', 4, 10, source='/proc/meminfo'),
-         Panel('load', 'LOAD', 'load', 'load', 4, 11, source='/proc/loadavg'),
-         Panel('netrx', 'NET↓', 'rate', 'netrx', 2, 12, source='/proc/net/dev'),
-         Panel('nettx', 'NET↑', 'rate', 'nettx', 2, 13, source='/proc/net/dev'),
-         Panel('diskr', 'DISK R', 'rate', 'diskr', 3, 14, source='/proc/diskstats'),
-         Panel('diskw', 'DISK W', 'rate', 'diskw', 3, 15, source='/proc/diskstats')]
+    P = [make('cpu', 'CPU', 'pct', 'cpu', source='/proc/stat'),
+         make('ram', 'RAM', 'pct', 'ram', source='/proc/meminfo'),
+         make('swap', 'SWAP', 'pct', 'swap', source='/proc/meminfo'),
+         make('load', 'LOAD', 'load', 'load', source='/proc/loadavg'),
+         make('netrx', 'NET↓', 'rate', 'netrx', source='/proc/net/dev'),
+         make('nettx', 'NET↑', 'rate', 'nettx', source='/proc/net/dev'),
+         make('diskr', 'DISK R', 'rate', 'diskr', source='/proc/diskstats'),
+         make('diskw', 'DISK W', 'rate', 'diskw', source='/proc/diskstats')]
     multi = len(gpus) > 1
     for i, g in enumerate(gpus):
         sfx = str(i) if multi else ''
         src = '%s %s (%s)' % (g.vendor, g.pci, g.source)
         if v.get('gpu%d' % i) is not None:
             if isinstance(g, IntelGPU) and not g.rc6:
-                P.append(Panel('gpu', 'GPU%s MHz' % sfx, 'mhz', 'gpu%d' % i, 1, 2, i, g.act))
+                P.append(make('gpu', 'GPU%s MHz' % sfx, 'mhz', 'gpu%d' % i, i, g.act))
             else:
-                P.append(Panel('gpu', 'GPU' + sfx, 'pct', 'gpu%d' % i, 1, 2, i, src))
+                P.append(make('gpu', 'GPU' + sfx, 'pct', 'gpu%d' % i, i, src))
+        if v.get('vid%d' % i) is not None:
+            P.append(make('vid', 'VID' + sfx, 'pct', 'vid%d' % i, i, g.video.source))
         if v.get('vram%d_has' % i):
             kind = 'bytes' if getattr(g, 'apu', False) else 'pct'
-            P.append(Panel('vram', 'VRAM' + sfx, kind, 'vram%d' % i, 2, 4, i, src))
+            P.append(make('vram', 'VRAM' + sfx, kind, 'vram%d' % i, i, src))
         if v.get('gputemp%d' % i) is not None:
-            P.append(Panel('gputemp', 'GPU' + sfx, 'temp', 'gputemp%d' % i, 2, 6, i, src))
+            P.append(make('gputemp', 'GPU' + sfx, 'temp', 'gputemp%d' % i, i, src))
         if v.get('gpuw%d' % i) is not None:
-            P.append(Panel('gpuw', 'GPU' + sfx, 'power', 'gpuw%d' % i, 3, 8, i, src))
+            P.append(make('gpuw', 'GPU' + sfx, 'power', 'gpuw%d' % i, i,
+                          v.get('gpuw%d_src' % i) or src))
     if tx_src:
-        P.append(Panel('tx', 'TX', 'tx', 'tx', 3, 9, source=tx_src))
+        P.append(make('tx', 'TX', 'tx', 'tx', source=tx_src))
     if v.get('cputemp') is not None:
-        P.append(Panel('cputemp', 'CPU', 'temp', 'cputemp', 2, 5, source=sensors.cputemp_src))
+        P.append(make('cputemp', 'CPU', 'temp', 'cputemp', source=sensors.cputemp_src))
     if v.get('cpuw') is not None:
-        P.append(Panel('cpuw', 'CPU', 'power', 'cpuw', 3, 7, source=sensors.rapl))
+        P.append(make('cpuw', 'CPU', 'power', 'cpuw', source=sensors.power.src['cpuw']))
+    if v.get('pwr') is not None:
+        P.append(make('pwr', 'PWR', 'power', 'pwr', source=sensors.power.src['pwr']))
     if v.get('bat') is not None:
-        P.append(Panel('bat', 'BAT', 'bat', 'bat', 3, 16, source=', '.join(sensors.bats)))
+        P.append(make('bat', 'BAT', 'bat', 'bat', source=', '.join(sensors.bats)))
     if v.get('fan') is not None:
-        P.append(Panel('fan', 'FAN', 'fan', 'fan', 5, 17,
-                       source=', '.join('%s %s' % (n, p) for p, _, n in sensors.fans)))
+        P.append(make('fan', 'FAN', 'fan', 'fan',
+                      source=', '.join('%s %s' % (n, p) for p, _, n in sensors.fans)))
     if v.get('nvme') is not None:
-        P.append(Panel('nvme', 'NVMe', 'temp', 'nvme', 5, 18, source=', '.join(sensors.nvme)))
+        P.append(make('nvme', 'NVMe', 'temp', 'nvme', source=', '.join(sensors.nvme)))
     P.sort(key=lambda p: (p.order, p.gi))
     for p in P:
         set_lim(p, v)

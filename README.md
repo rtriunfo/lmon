@@ -93,12 +93,14 @@ lmon --version          # print the installed version
 |---|---|---|---|
 | `cpu` | CPU % | always | `/proc/stat` |
 | `gpu` | GPU % | a GPU is found | Intel: sleep (RC6) counter; AMD: `gpu_busy_percent`; NVIDIA: NVML or `nvidia-smi` |
+| `vid` | VID % | Intel GPU, run as root | i915 video engine counters (the hardware encoder) |
 | `ram` | RAM % | always | `/proc/meminfo` |
 | `vram` | VRAM | the GPU reports VRAM (AMD, NVIDIA) | sysfs or NVML |
 | `cputemp` | CPU ° | a CPU temperature sensor is found | `coretemp`, `k10temp`, `zenpower`, thermal zones |
 | `gputemp` | GPU ° | the GPU reports a temperature | hwmon or NVML |
-| `cpuw` | CPU W | RAPL energy counter is readable (usually root only) | `/sys/class/powercap` |
-| `gpuw` | GPU W | the GPU reports power | hwmon or NVML |
+| `cpuw` | CPU W | RAPL is readable (root, or the udev rule below) | RAPL `core`, else `package` |
+| `gpuw` | GPU W | the GPU reports power | hwmon or NVML; integrated Intel: RAPL `uncore` |
+| `pwr` | PWR | RAPL is readable | RAPL `psys`, else `package` + `dram`: the chip and memory, not wall power |
 | `tx` | TX | a media server (Plex, Jellyfin, Emby) is visible | process command lines |
 | `swap` | SWAP % | always | `/proc/meminfo` |
 | `load` | LOAD | always | `/proc/loadavg` |
@@ -108,9 +110,9 @@ lmon --version          # print the installed version
 | `fan` | FAN | a fan reads above 0 RPM | hwmon |
 | `nvme` | NVMe ° | an NVMe drive reports a temperature | hwmon |
 
-`--panels` also accepts `net` (both network panels) and `disk` (both disk panels). On a machine with several GPUs, `gpu` means every GPU and `gpu1` means only the second; the same applies to `vram`, `gputemp` and `gpuw`.
+`--panels` also accepts `net` (both network panels) and `disk` (both disk panels). On a machine with several GPUs, `gpu` means every GPU and `gpu1` means only the second; the same applies to `vid`, `vram`, `gputemp` and `gpuw`.
 
-Up to 12 panels are shown on screens 44 columns or wider (4 per row), and up to 8 on narrower screens (2 per row). When more are available, the most important ones are kept.
+Up to 12 panels are shown on screens 44 columns or wider (4 per row), and up to 8 on narrower screens (2 per row). When more are available, the most important ones are kept: CPU, GPU and RAM first, then VID, temperatures and network, then power and TX, then SWAP, LOAD and disk, then FAN and NVMe. Use `--panels` to choose your own set.
 
 Value colours: green under 60%, yellow from 60% to 85%, red above 85%. Temperatures turn yellow at 70° and red at 85°. Battery is inverted: yellow under 30%, red under 15%.
 
@@ -125,13 +127,40 @@ On a media server, `TX` counts running transcodes (`Plex Transcoder` or `ffmpeg`
 
 Closing a browser tab doesn't always stop a Plex transcode straight away. Plex ends it when the session times out, a few minutes later, so `TX` can stay up for a while. Press stop in the player first to end it at once.
 
+### Running with sudo: power and the hardware encoder
+
+Some readings are root only on current kernels. Run lmon with sudo to get them:
+
+```sh
+sudo ./install.sh --dir /usr/local/bin    # once: a root-owned copy
+sudo lmon
+```
+
+Use a root-owned copy rather than `sudo ~/.local/bin/lmon`. That file can be changed by anything running as you, and sudo would then run the changed file as root. (`sudo lmon` also can't find `~/.local/bin`, because sudo uses its own `PATH`.)
+
+As root, lmon adds:
+
+- **CPU W, GPU W and PWR**: power from the CPU's RAPL counters, like macmon on a Mac. CPU W is the cores, GPU W is the integrated Intel GPU, and PWR is the whole chip plus memory. Disks, fans and the power supply aren't included, so PWR reads below the wall.
+- **VID**: how busy the Intel GPU's video engines are. These are the engines Quick Sync and VAAPI use to decode, encode and scale video. During a Plex hardware transcode, `TX` shows `hw` and `VID` rises; if `TX` says `hw` but `VID` stays at 0, the transcode isn't really on the GPU.
+- **GPU use for every process**: the GPU column covers other users' processes too, so the Plex Transcoder shows its own GPU %.
+
+To get the power panels without sudo, make the counters readable to everyone at boot with a udev rule:
+
+```sh
+echo 'SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/chmod 0444 /sys%p/energy_uj"' \
+  | sudo tee /etc/udev/rules.d/90-rapl.rules
+sudo udevadm trigger --subsystem-match=powercap
+```
+
+The kernel made these counters root only in 5.10 because power readings can leak secrets through a side channel (CVE-2020-8694). Exploiting it takes many precise samples and matters most on shared machines; on a single-user home server the risk is small, but it is your call. VID has no such rule: its counters need root or `CAP_PERFMON`.
+
 ### Process table
 
-The process table lists every process with PID, name and arguments, CPU % and memory, sorted by CPU by default. A GPU column is added on NVIDIA machines (GPU memory per process) or when lmon finds a process using the GPU (busy %). GPU usage is only visible for your own processes; others show `–`.
+The process table lists every process with PID, name and arguments, CPU % and memory, sorted by CPU by default. A GPU column is added on NVIDIA machines (GPU memory per process) or when lmon finds a process using the GPU (busy %). GPU usage is only visible for your own processes; others show `–`, unless lmon runs as root.
 
 ## Notes
 
-- lmon never needs root. Sources that need root, such as CPU power on recent kernels, are skipped.
+- lmon never needs root. Sources that need root, such as power and the Intel video engines, are skipped unless you run it with sudo (see above).
 - Sampling uses under 2% of one core at the default 1 s interval. Most of that is the kernel producing `/proc/<pid>/stat` for the process table.
 - A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for sources at start-up, so restart it to pick up new hardware or a media server started later.
 - The design and data sources are described in detail in [lmon-spec.md](lmon-spec.md).
@@ -146,7 +175,8 @@ The code is a Python package in `src/lmon/`, one small module per job:
 | `fmt.py` | Number and text formats (`12.3G`, `11h 40m`, `…`) |
 | `system.py` | CPU, RAM, SWAP, LOAD, NET and DISK |
 | `gpu.py`, `nvidia.py` | GPU detection and sampling: Intel, AMD, and NVIDIA through NVML or `nvidia-smi` |
-| `sensors.py` | Temperatures, fans, CPU power (RAPL) and batteries |
+| `pmu.py` | Intel video engine use from the i915 perf counters (VID, root only) |
+| `sensors.py` | Temperatures, fans, power (RAPL) and batteries |
 | `procs.py` | The process table, and per-process GPU use from DRM `fdinfo` |
 | `media.py` | The TX transcode panel |
 | `panels.py` | Which panels exist, their priority and cap, titles, colours and graph scales |

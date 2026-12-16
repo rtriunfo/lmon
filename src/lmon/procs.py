@@ -111,7 +111,7 @@ def busy_percent(old, new, dt):
 
 
 class DRMClients:
-    """Per-process GPU busy % from /proc/<pid>/fdinfo (the user's own processes only)."""
+    """Per-process GPU busy % from /proc/<pid>/fdinfo (own processes; every process as root)."""
     RESCAN = 5   # look for new GPU clients every 5 samples
 
     def __init__(self, uid=None):
@@ -126,7 +126,7 @@ class DRMClients:
         for pid in pids:
             base = '/proc/%d' % pid
             try:
-                if fs.owner(base) != self.uid:
+                if self.uid != 0 and fs.owner(base) != self.uid:   # root sees everyone
                     continue
                 names = fs.listdir(base + '/fd')
             except OSError:

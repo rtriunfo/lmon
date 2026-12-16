@@ -1,5 +1,6 @@
-"""Temperatures, fans, RAPL and batteries."""
+"""Temperatures, fans, RAPL power and batteries."""
 import os
+import unittest
 
 from fakesys import FakeTestCase
 from lmon import sensors
@@ -63,24 +64,77 @@ class FanTest(FakeTestCase):
 
 
 class RaplTest(FakeTestCase):
-    path = '/sys/class/powercap/intel-rapl:0/'
+    def domain(self, n, name, uj=1000000, readable=True, mx=None):
+        d = '/sys/class/powercap/' + n
+        self.root.write(d + '/name', name + '\n')
+        self.root.write(d + '/energy_uj', str(uj))
+        if mx:
+            self.root.write(d + '/max_energy_range_uj', str(mx))
+        if not readable:
+            os.chmod(self.root.p(d + '/energy_uj'), 0)
+        return d
 
-    def test_unreadable_counter_is_left_out(self):
-        self.root.write(self.path + 'energy_uj', '1')
-        os.chmod(self.root.p(self.path + 'energy_uj'), 0)
-        if os.getuid() != 0:
-            self.assertIsNone(sensors.find_rapl())
+    def test_domains_by_name(self):
+        self.domain('intel-rapl:0', 'package-0')
+        self.domain('intel-rapl:0:0', 'core')
+        self.domain('intel-rapl:0:1', 'uncore')
+        self.domain('intel-rapl:0:2', 'dram')
+        self.domain('intel-rapl:1', 'psys')
+        self.domain('intel-rapl-mmio:0', 'package-0')    # a second interface, skipped
+        self.root.mkdir('/sys/class/powercap/dtpm')
+        self.assertEqual(sorted(sensors.rapl_domains()),
+                         ['core', 'dram', 'package', 'psys', 'uncore'])
+
+    @unittest.skipIf(os.getuid() == 0, 'root can read anything')
+    def test_unreadable_counters_are_left_out(self):
+        self.domain('intel-rapl:0', 'package-0', readable=False)
+        self.domain('intel-rapl:0:0', 'core', readable=False)
+        self.assertEqual(sensors.rapl_domains(), {})
+        self.assertEqual(sensors.Power().meters, {})
+
+    def test_cpu_is_core_and_pwr_is_package_plus_dram(self):
+        p = sensors.Power({'package': ['p'], 'core': ['c'], 'uncore': ['u'], 'dram': ['d']})
+        self.assertEqual(p.src, {'cpuw': 'RAPL core', 'uncore': 'RAPL uncore',
+                                 'pwr': 'RAPL package+dram'})
+
+    def test_psys_is_the_total_when_present(self):
+        p = sensors.Power({'package': ['p'], 'core': ['c'], 'psys': ['s']})
+        self.assertEqual(p.src['pwr'], 'RAPL psys')
+
+    def test_package_only_gives_cpu_and_no_repeat(self):
+        # AMD and some Intel parts: only the package counter.
+        p = sensors.Power({'package': ['p']})
+        self.assertEqual(p.src, {'cpuw': 'RAPL package'})
+
+    def test_multi_socket_packages_are_summed(self):
+        self.domain('intel-rapl:0', 'package-0', 1000000)
+        self.domain('intel-rapl:1', 'package-1', 1000000)
+        s = sensors.Power()
+        v = {}
+        s.sample(0.0, v)
+        self.root.write('/sys/class/powercap/intel-rapl:0/energy_uj', '3000000')
+        self.root.write('/sys/class/powercap/intel-rapl:1/energy_uj', '6000000')
+        s.sample(2.0, v)
+        self.assertAlmostEqual(v['cpuw'], 3.5)   # (2 J + 5 J) over 2 s
 
     def test_watts_and_wraparound(self):
-        self.root.write(self.path + 'energy_uj', str(999000000))
-        self.root.write(self.path + 'max_energy_range_uj', str(1000000000))
+        d = self.domain('intel-rapl:0', 'package-0', 999000000, mx=1000000000)
         s = sensors.Sensors()
         v = {}
         s.sample(0.0, v)
         self.assertEqual(v['cpuw'], 0.0)
-        self.root.write(self.path + 'energy_uj', str(11000000))   # wrapped: +12 J
+        self.root.write(d + '/energy_uj', str(11000000))   # wrapped: +12 J
         s.sample(1.0, v)
         self.assertAlmostEqual(v['cpuw'], 12.0)
+
+    def test_counter_lost_while_running(self):
+        d = self.domain('intel-rapl:0', 'package-0')
+        s = sensors.Power()
+        v = {}
+        s.sample(0.0, v)
+        self.root.remove(d + '/energy_uj')
+        s.sample(1.0, v)
+        self.assertIsNone(v['cpuw'])
 
 
 class BatteryTest(FakeTestCase):

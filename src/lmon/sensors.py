@@ -1,4 +1,4 @@
-"""Sensors from sysfs: CPU and NVMe temperature, fans, CPU power (RAPL), batteries.
+"""Sensors from sysfs: CPU and NVMe temperature, fans, power (RAPL), batteries.
 
 Every path is probed once at start-up; only the ones that answered are re-read.
 """
@@ -6,7 +6,7 @@ from . import fs
 
 CPU_ZONE_TYPES = ('x86_pkg_temp', 'cpu-thermal', 'cpu_thermal', 'cpu0-thermal', 'soc-thermal')
 GPU_HWMON = ('amdgpu', 'nouveau', 'radeon')   # GPU fans are not shown
-RAPL = '/sys/class/powercap/intel-rapl:0'
+POWERCAP = '/sys/class/powercap'
 
 
 def hwmon_dirs():
@@ -81,12 +81,82 @@ def find_fans(hw):
     return fans
 
 
-def find_rapl():
-    """CPU energy counter path if this user may read it (root only since 5.10)."""
-    p = RAPL + '/energy_uj'
-    if fs.exists(p) and fs.readable(p) and fs.rnum(p) is not None:
-        return p
-    return None
+def rapl_domains():
+    """Readable RAPL energy counters, grouped by domain name.
+
+    Returns {domain: [counter dir]} for core, uncore (the integrated GPU),
+    package, dram and psys (the whole platform, on some laptops). Since kernel
+    5.10 the counters are root only, unless a udev rule makes them readable.
+    """
+    out = {}
+    for n in sorted(fs.listdir(POWERCAP)):
+        if not n.startswith(('intel-rapl:', 'amd-rapl:')):
+            continue
+        d = POWERCAP + '/' + n
+        name = (fs.rd(d + '/name') or '').strip()
+        name = 'package' if name.startswith('package') else name
+        if name not in ('core', 'uncore', 'package', 'dram', 'psys'):
+            continue
+        p = d + '/energy_uj'
+        if fs.readable(p) and fs.rnum(p) is not None:
+            out.setdefault(name, []).append(d)
+    return out
+
+
+class Energy:
+    """Watts from one or more RAPL energy counters (summed), handling wraparound."""
+
+    def __init__(self, dirs):
+        self.dirs = dirs
+        self.max = [fs.rnum(d + '/max_energy_range_uj') for d in dirs]
+        self.prev = None
+
+    def sample(self, dt):
+        cur = [fs.rnum(d + '/energy_uj') for d in self.dirs]
+        if None in cur:
+            self.prev = None
+            return None
+        prev, self.prev = self.prev, cur
+        if prev is None or dt <= 0:
+            return 0.0
+        total = 0
+        for c, p, mx in zip(cur, prev, self.max):
+            d = c - p
+            if d < 0 and mx:
+                d += mx   # counter wrapped
+            total += max(d, 0)
+        return total / dt / 1e6
+
+
+class Power:
+    """The power panels' sources, chosen from the readable RAPL domains.
+
+    cpuw:   the cores; the whole package when there is no core domain
+    uncore: the integrated GPU (Intel client CPUs); shown as that GPU's GPU W
+    pwr:    psys when present, else package + dram; left out when it would
+            only repeat CPU W
+    """
+
+    def __init__(self, domains=None):
+        dom = rapl_domains() if domains is None else domains
+        self.src, self.meters = {}, {}
+
+        def use(key, names):
+            names = [n for n in names if n in dom]
+            if names:
+                self.meters[key] = Energy([d for n in names for d in dom[n]])
+                self.src[key] = 'RAPL ' + '+'.join(names)
+
+        use('cpuw', ['core'] if 'core' in dom else ['package'])
+        use('uncore', ['uncore'])
+        if 'psys' in dom:
+            use('pwr', ['psys'])
+        elif 'package' in dom and ('core' in dom or 'dram' in dom):
+            use('pwr', ['package', 'dram'])
+
+    def sample(self, dt, v):
+        for key, m in self.meters.items():
+            v[key] = m.sample(dt)
 
 
 def find_batteries():
@@ -143,9 +213,7 @@ class Sensors:
         self.cputemp, self.cputemp_src = find_cpu_temp(hw)
         self.nvme = find_nvme(hw)
         self.fans = find_fans(hw)
-        self.rapl = find_rapl()
-        self.rapl_max = fs.rnum(RAPL + '/max_energy_range_uj') if self.rapl else None
-        self.rapl_prev = None
+        self.power = Power()
         self.bats = find_batteries()
 
     def sample(self, dt, v):
@@ -162,18 +230,6 @@ class Sensors:
                 if r is not None and (best is None or r > best):
                     best, bmax = r, mx
             v['fan'], v['fan_max'] = best, bmax
-        if self.rapl:
-            e = fs.rnum(self.rapl)
-            if e is None:
-                v['cpuw'] = None
-            else:
-                p, self.rapl_prev = self.rapl_prev, e
-                w = 0.0
-                if p is not None and dt > 0:
-                    d = e - p
-                    if d < 0 and self.rapl_max:
-                        d += self.rapl_max   # counter wrapped
-                    w = max(d, 0) / dt / 1e6
-                v['cpuw'] = w
+        self.power.sample(dt, v)
         if self.bats:
             v.update(battery_state(self.bats))

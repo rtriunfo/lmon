@@ -141,14 +141,44 @@ def no_gpus():
     return [], None, None
 
 
-def make_app(root, machine, hostname='testhost', ncpu=2, gpu_detect=None, **machine_kw):
-    """Build an App on a fake machine and take its second sample one second later."""
+class FakeCounter:
+    """Stands in for a perf counter: returns the given totals in turn, then the last."""
+
+    def __init__(self, *values):
+        self.values = list(values)
+        self.closed = False
+
+    def read(self):
+        return self.values.pop(0) if len(self.values) > 1 else self.values[0]
+
+    def close(self):
+        self.closed = True
+
+
+def video_engines(vcs_ns=(0, 400000000), vecs_ns=(0, 100000000)):
+    """A video_find for make_app: the iGPU's video engines, by default 40% busy
+    (vcs0) and 10% (vecs0) over the first second."""
+    from lmon.pmu import VideoEngines
+
+    def find(pci):
+        return VideoEngines({'vcs0': FakeCounter(*vcs_ns), 'vecs0': FakeCounter(*vecs_ns)},
+                            'i915 vcs0 vecs0')
+    return find
+
+
+def make_app(root, machine, hostname='testhost', ncpu=2, gpu_detect=None, uid=None,
+             video_find=None, **machine_kw):
+    """Build an App on a fake machine and take its second sample one second later.
+
+    Never touches the real perf counters: video_find defaults to none found.
+    """
     from lmon.app import App
     from lmon.gpu import detect_gpus
     clock = Clock()
     machine(root, **machine_kw)
-    app = App(hostname=hostname, ncpu=ncpu, uid=os.getuid(), clock=clock,
-              gpu_detect=gpu_detect or detect_gpus, start_threads=False)
+    app = App(hostname=hostname, ncpu=ncpu, uid=os.getuid() if uid is None else uid,
+              clock=clock, gpu_detect=gpu_detect or detect_gpus, start_threads=False,
+              video_find=video_find or (lambda pci: None))
     machine(root, second=True, **machine_kw)
     clock.advance(1.0)
     app.tick()
@@ -211,10 +241,20 @@ def reference_machine(root, second=False):
     return r
 
 
-def intel_media_box(root, second=False, transcodes=()):
+RAPL_DOMAINS = [   # (dir, name, joules used in the test second)
+    ('intel-rapl:0', 'package-0', 9.5),
+    ('intel-rapl:0/intel-rapl:0:0', 'core', 3.2),
+    ('intel-rapl:0/intel-rapl:0:1', 'uncore', 1.1),
+    ('intel-rapl:0/intel-rapl:0:2', 'dram', 0.8),
+]
+
+
+def intel_media_box(root, second=False, transcodes=(), rapl_readable=False):
     """Like the OptiPlex: Intel UHD 630 (i915), coretemp, dell_smm fan, Plex.
 
     transcodes: argument lists for running 'Plex Transcoder' processes.
+    rapl_readable: the power counters are readable (running as root, or a udev
+    rule); by default they are root only, as on a stock kernel.
     """
     r = root
     r.write('/proc/uptime', '42000.00 100.00\n')
@@ -245,9 +285,21 @@ def intel_media_box(root, second=False, transcodes=()):
     r.write('/sys/class/hwmon/hwmon2/name', 'dell_smm\n')
     r.write('/sys/class/hwmon/hwmon2/fan1_input', '1183\n')
     r.write('/sys/class/hwmon/hwmon2/fan1_max', '6100\n')
-    if not second:
-        r.write('/sys/class/powercap/intel-rapl:0/energy_uj', '123')
-        os.chmod(r.p('/sys/class/powercap/intel-rapl:0/energy_uj'), 0)   # root only
+    # Power: RAPL domains, as /sys/class/powercap shows them (one link per domain).
+    for sub, name, joules in RAPL_DOMAINS:
+        d = '/sys/devices/virtual/powercap/intel-rapl/' + sub
+        link = '/sys/class/powercap/' + sub.split('/')[-1]
+        if second and not rapl_readable:
+            continue
+        r.write(d + '/name', name + '\n')
+        r.write(d + '/max_energy_range_uj', '262143328850\n')
+        energy = r.p(d + '/energy_uj')
+        if os.path.exists(energy):
+            os.chmod(energy, 0o600)
+        r.write(d + '/energy_uj', str(5000000000 + (int(joules * 1e6) if second else 0)))
+        if not rapl_readable:
+            os.chmod(energy, 0)   # root only
+        r.link(link, d)
     # Processes.
     r.proc(5343, 'Plex Media Serv', ['/usr/lib/plexmediaserver/Plex Media Server'],
            ticks=5000, rss_bytes=74 << 20)

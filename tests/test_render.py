@@ -8,7 +8,7 @@ import os
 import unittest
 
 from fakesys import (HERE, FakeTestCase, PLEX_HW_ARGS, PLEX_SW_ARGS, intel_media_box,
-                     make_app, reference_machine)
+                     make_app, reference_machine, video_engines)
 from lmon.render import Canvas, bar, grid, render, title, NO_ATTRS
 
 SNAPSHOTS = os.path.join(HERE, 'snapshots')
@@ -100,6 +100,13 @@ class SnapshotTest(FakeTestCase):
         app = make_app(self.root, intel_media_box, hostname='mediabox', ncpu=12,
                        transcodes=[PLEX_HW_ARGS])
         self.check('intel_38x34.txt', render(app, 38, 34).text())
+
+    def test_intel_media_box_as_root_54x30(self):
+        """With sudo: power panels and the video engine (hardware encoder) panel."""
+        app = make_app(self.root, intel_media_box, hostname='mediabox', ncpu=12,
+                       transcodes=[PLEX_HW_ARGS], rapl_readable=True,
+                       video_find=video_engines())
+        self.check('intel_root_54x30.txt', render(app, 54, 30).text())
 
     def test_intel_media_box_desktop_160x50(self):
         app = make_app(self.root, intel_media_box, hostname='mediabox', ncpu=12)

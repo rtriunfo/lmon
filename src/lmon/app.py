@@ -3,7 +3,7 @@ import os
 import socket
 import time
 
-from . import media, panels as pn
+from . import media, panels as pn, pmu
 from .gpu import detect_gpus
 from .nvidia import SMI
 from .procs import CPU, MEM, GPU, DRMClients, Procs
@@ -15,7 +15,8 @@ SORTS = ('cpu', 'mem', 'gpu', 'pid')
 
 class App:
     def __init__(self, interval=1000, hostname=None, ncpu=None, uid=None,
-                 clock=time.monotonic, gpu_detect=detect_gpus, start_threads=True):
+                 clock=time.monotonic, gpu_detect=detect_gpus, start_threads=True,
+                 video_find=pmu.find):
         self.interval = interval
         self.host = hostname or socket.gethostname()
         self.ncpu = ncpu or os.cpu_count() or 1
@@ -33,6 +34,13 @@ class App:
                     g.smi = self.smi
             if start_threads:
                 self.smi.start()
+        # Intel: video engine use (needs root or CAP_PERFMON), and the integrated
+        # GPU's power from the RAPL uncore counter.
+        self.igpu = None
+        for i, g in enumerate(self.gpus):
+            g.video = video_find(g.pci) if g.vendor == 'intel' else None
+            if g.vendor == 'intel' and g.pci.endswith(':00:02.0'):
+                self.igpu = i
         self.sensors = Sensors()
         self.procs = Procs()
         self.drm = DRMClients(uid) if self.gpus else None
@@ -62,6 +70,10 @@ class App:
         self.core.sample(dt, v)
         self.sample_gpus(dt, v)
         self.sensors.sample(dt, v)
+        i = self.igpu
+        if i is not None and 'uncore' in v and v.get('gpuw%d' % i) is None:
+            v['gpuw%d' % i] = v['uncore']
+            v['gpuw%d_src' % i] = self.sensors.power.src['uncore']
         rows = self.procs.scan(now)
         if self.tx_src:
             media.sample_tx(v, rows)
@@ -88,6 +100,8 @@ class App:
             v['gputemp%d' % i] = gv.get('temp')
             v['gpuw%d' % i] = gv.get('power')
             v['gpuw%d_max' % i] = gv.get('power_lim')
+            if g.video is not None:
+                v['vid%d' % i] = g.video.sample(dt)
 
     def sample_gpu_procs(self, rows, dt):
         gpu = {}

@@ -79,6 +79,15 @@ class DRMTest(FakeTestCase):
         self.client(51, 3, 9, {}, extra='drm-cycles-rcs:\t400\ndrm-total-cycles-rcs:\t2000\n')
         self.assertAlmostEqual(drm.sample([51], 1.0)[51], 30.0)
 
+    def test_root_scans_every_users_processes(self):
+        # Plex runs as its own user; under sudo its transcoder's GPU use shows.
+        self.root.proc(52, 'Plex Transcoder', ['Plex Transcoder'])
+        self.client(52, 3, 1, {'render': 0, 'video': 0})
+        drm = DRMClients(uid=0)
+        self.assertEqual(drm.sample([52], 0.0), {52: 0.0})
+        self.client(52, 3, 1, {'render': 0, 'video': 600000000})
+        self.assertAlmostEqual(drm.sample([52], 1.0)[52], 60.0)
+
     def test_other_users_processes_are_not_scanned(self):
         self.root.proc(52, 'x', ['x'])
         self.client(52, 3, 1, {'render': 1})

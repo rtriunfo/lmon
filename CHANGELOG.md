@@ -14,6 +14,10 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 - Split the code into a package of small modules in `src/lmon/`. `./lmon` runs it from the checkout. `install.sh` still installs a single executable file, now bundled by `build.py`. Behaviour and output are unchanged.
 - Add a test suite (`python3 -m unittest discover -s tests`, standard library only), with fake `/proc` and `/sys` trees and screen snapshots.
 - The version now lives in `src/lmon/__init__.py`.
+- Power panels when RAPL is readable (run with sudo, or a udev rule): CPU W now measures the cores, the integrated Intel GPU gets GPU W from the uncore counter, and a new PWR panel shows the whole chip plus memory.
+- New VID panel (run with sudo): Intel video engine use from the i915 perf counters, showing whether transcodes really use the hardware encoder.
+- As root, the GPU column covers every user's processes, so a media server's transcoder shows its own GPU use.
+- DISK R and DISK W drop to priority 4, so power and VID panels win the last slots on a full screen. Narrow screens on machines with a media server now show SWAP instead of DISK R.
 
 ## [1.0.0] - 2026-12-15
 

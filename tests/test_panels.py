@@ -1,7 +1,8 @@
 """Panel detection, priority and cap, --panels, titles and graph scales."""
 import unittest
 
-from fakesys import (FakeTestCase, intel_media_box, make_app, reference_machine, PLEX_HW_ARGS)
+from fakesys import (FakeTestCase, intel_media_box, make_app, reference_machine, video_engines,
+                     PLEX_HW_ARGS)
 from lmon import panels as pn
 from lmon.panels import Panel
 
@@ -25,7 +26,36 @@ class SelectionTest(FakeTestCase):
                           'diskr', 'diskw', 'fan'])
         # 8 on narrow screens: priority first, ties in table order, then table order.
         self.assertEqual(ids(app.visible_panels(38)),
-                         ['cpu', 'gpu', 'ram', 'cputemp', 'tx', 'netrx', 'nettx', 'diskr'])
+                         ['cpu', 'gpu', 'ram', 'cputemp', 'tx', 'swap', 'netrx', 'nettx'])
+
+    def test_as_root_power_and_video_panels_appear(self):
+        app = make_app(self.root, intel_media_box, ncpu=12, transcodes=[PLEX_HW_ARGS],
+                       rapl_readable=True, video_find=video_engines())
+        self.assertEqual(ids(app.panels),
+                         ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'gpuw', 'pwr', 'tx',
+                          'swap', 'load', 'netrx', 'nettx', 'diskr', 'diskw', 'fan'])
+        # 16 panels, 12 slots: power beats disk throughput, load and fan.
+        self.assertEqual(ids(app.visible_panels(54)),
+                         ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'gpuw', 'pwr', 'tx',
+                          'swap', 'netrx', 'nettx'])
+        self.assertEqual(ids(app.visible_panels(38)),
+                         ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'netrx', 'nettx'])
+
+    def test_as_root_values(self):
+        app = make_app(self.root, intel_media_box, ncpu=12, rapl_readable=True,
+                       video_find=video_engines())
+        vals = {p.id: pn.title_value(p, app.vals, app.ncpu)[0] for p in app.panels}
+        self.assertEqual((vals['cpuw'], vals['gpuw'], vals['pwr'], vals['vid']),
+                         ('3.2W', '1.1W', '10.3W', '40%'))
+        listed = {p.id: p.source for p in app.panels}
+        self.assertEqual(listed['cpuw'], 'RAPL core')
+        self.assertEqual(listed['gpuw'], 'RAPL uncore')
+        self.assertEqual(listed['pwr'], 'RAPL package+dram')
+        self.assertEqual(listed['vid'], 'i915 vcs0 vecs0')
+
+    def test_vid_is_a_gpu_panel_for_panels_flag(self):
+        app = make_app(self.root, intel_media_box, ncpu=12, video_find=video_engines())
+        self.assertEqual(ids(pn.resolve(app.panels, 'vid0,gpu')[0]), ['vid', 'gpu'])
 
     def test_cap_switches_at_44_columns(self):
         app = make_app(self.root, intel_media_box, ncpu=12, transcodes=[PLEX_HW_ARGS])
