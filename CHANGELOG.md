@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
 - Add `release.sh` to cut releases: bump the version, write the changelog entry, commit, tag and push.
 - Split the code into a package of small modules in `src/lmon/`. `./lmon` runs it from the checkout. `install.sh` still installs a single executable file, now bundled by `build.py`. Behaviour and output are unchanged.
 - Add a test suite (`python3 -m unittest discover -s tests`, standard library only), with fake `/proc` and `/sys` trees and screen snapshots.
@@ -37,4 +39,5 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.1.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.0.0
