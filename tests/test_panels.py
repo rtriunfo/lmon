@@ -34,11 +34,14 @@ class SelectionTest(FakeTestCase):
         self.assertEqual(ids(app.panels),
                          ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'gpuw', 'pwr', 'tx',
                           'swap', 'load', 'netrx', 'nettx', 'diskr', 'diskw', 'fan'])
-        # 16 panels, 12 slots: power beats disk throughput, load and fan.
-        self.assertEqual(ids(app.visible_panels(54)),
+        # A tall wide screen has 16 slots: everything shows.
+        self.assertEqual(ids(app.visible_panels(54, 50)), ids(app.panels))
+        # A short one has 12: power beats disk throughput, load and fan.
+        self.assertEqual(ids(app.visible_panels(54, 29)),
                          ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'gpuw', 'pwr', 'tx',
                           'swap', 'netrx', 'nettx'])
-        self.assertEqual(ids(app.visible_panels(38)),
+        # Narrow screens keep 8, however tall.
+        self.assertEqual(ids(app.visible_panels(38, 80)),
                          ['cpu', 'gpu', 'vid', 'ram', 'cputemp', 'cpuw', 'netrx', 'nettx'])
 
     def test_as_root_values(self):
@@ -61,6 +64,10 @@ class SelectionTest(FakeTestCase):
         app = make_app(self.root, intel_media_box, ncpu=12, transcodes=[PLEX_HW_ARGS])
         self.assertEqual(len(app.visible_panels(43)), 8)
         self.assertEqual(len(app.visible_panels(44)), 12)
+
+    def test_cap_by_size(self):
+        self.assertEqual([pn.cap_for(w, h) for w, h in ((38, 80), (54, 29), (54, 30), (160, 50))],
+                         [8, 12, 16, 16])
 
     def test_missing_sources_are_absent_not_zero(self):
         app = make_app(self.root, intel_media_box, ncpu=12)

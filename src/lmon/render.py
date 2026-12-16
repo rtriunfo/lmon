@@ -75,7 +75,10 @@ def grid(W, H, n):
         return None
     base, extra = divmod(W, per)
     widths = [base + (1 if i < extra else 0) for i in range(per)]
-    gh = max((H - 1) // 2, 3 * nrows) if nrows else 0
+    # The grid gets half the screen. A 4th row of 4 boxes takes two thirds, so the
+    # boxes keep their size and the process table gives up the space.
+    share = (H - 1) * 2 // 3 if per == 4 and nrows >= 4 else (H - 1) // 2
+    gh = max(share, 3 * nrows) if nrows else 0
     heights = []
     if nrows:
         hb, hx = divmod(gh, nrows)
@@ -147,7 +150,7 @@ def render(app, W, H, A=NO_ATTRS):
     cv = Canvas(W, H)
     if W <= 0 or H <= 0:
         return cv
-    panels = app.visible_panels(W)
+    panels = app.visible_panels(W, H)
     g = grid(W, H, len(panels))
     if g is None:
         cv.put(0, 0, cut('terminal too small', W))
@@ -179,7 +182,7 @@ def draw_panel(cv, app, p, y, x, h, w, A):
 
 
 def proc_rows_visible(app, H, W):
-    g = grid(W, H, len(app.visible_panels(W)))
+    g = grid(W, H, len(app.visible_panels(W, H)))
     return max(H - g.bottom - 3, 0) if g else 0
 
 

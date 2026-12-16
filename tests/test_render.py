@@ -31,6 +31,12 @@ class GridTest(unittest.TestCase):
         self.assertEqual(grid(38, 34, 8).heights, [4, 4, 4, 4])
         self.assertEqual(grid(54, 20, 8).heights, [5, 4])           # leftover row goes on top
 
+    def test_a_fourth_wide_row_takes_two_thirds_and_keeps_box_size(self):
+        self.assertEqual(grid(54, 50, 16).heights, [8, 8, 8, 8])    # same as 12 panels
+        self.assertEqual(grid(54, 50, 16).bottom, 33)               # 17 rows left for processes
+        self.assertEqual(grid(54, 30, 16).heights, [5, 5, 5, 4])
+        self.assertEqual(grid(38, 34, 8).heights, [4, 4, 4, 4])     # narrow: still half
+
     def test_short_last_row_is_left_aligned(self):
         rects = grid(54, 30, 11).rects(11)
         self.assertEqual([r[1] for r in rects[8:]], [0, 14, 28])

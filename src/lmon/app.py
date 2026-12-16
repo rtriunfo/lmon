@@ -123,8 +123,8 @@ class App:
                 r[GPU] = gpu.get(r[0])
 
     # ---- panels
-    def visible_panels(self, width):
-        return self.fixed if self.fixed is not None else pn.select(self.panels, width)
+    def visible_panels(self, width, height=0):
+        return self.fixed if self.fixed is not None else pn.select(self.panels, width, height)
 
     def set_fixed(self, spec):
         """Apply --panels. Returns warnings; raises panels.UnknownPanel."""

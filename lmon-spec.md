@@ -31,7 +31,7 @@ Header:  one space, then <hostname> (<N> CPU · <RAM total>) · up <uptime> in b
 Grid
 • Boxes per row: 4 when the width is at least 44 columns, otherwise 2. The panel count is variable (see Panel auto-detection); a short last row is left-aligned.
 • Widths split the screen evenly; the leftover columns go to the leftmost boxes.
-• The grid height is half the rows below the header, rounded down, but never less than 3 rows per grid row. Grid rows split that height evenly, and the leftover rows go to the top grid rows. The process box gets the rest and is drawn only if it has 4 or more rows.
+• The grid height is half the rows below the header, rounded down, but never less than 3 rows per grid row. With 4 boxes per row and 4 or more grid rows, it is two thirds instead, so the boxes keep the height they have with 3 rows and the process box gives up the space. Grid rows split that height evenly, and the leftover rows go to the top grid rows. The process box gets the rest and is drawn only if it has 4 or more rows.
 • If the terminal is narrower than 20 columns, or has fewer rows than 1 + 3 × grid rows, draw only the line "terminal too small" (cut to the width) until it is resized.
 • Borders use rounded corners ╭╮╰╯ with ─│, drawn dim.
 Box title sits on the top border as ╭─ LABEL value ─…╮, with the label bold and the value coloured. If LABEL value is longer than box width − 5 (interior width − 3), drop the padding and start right after the corner: ╭LABEL value──╮. If it is longer than box width − 2, cut it with ….
@@ -149,7 +149,7 @@ The TX panel counts running media transcodes and says whether they use the GPU. 
 • Limits: a plain ffmpeg run by hand also counts. The hw/sw classification depends on the command line, so it can't tell a hardware decode with a software encode apart from a full hardware transcode.
 Panel labels and units: CPU °C (shown as CPU 54°), NVMe 41°, FAN 1200, CPU 12.4W, GPU 180W, PWR 10.3W, VID 40%, BAT 82%, TX 1 hw.
 Panel auto-detection
-At start-up, probe every source once and build the panel list from what works. Pick the highest-priority panels up to the cap: 12 panels when the screen is 44 or more columns wide, 8 when narrower. Then lay them out in table order.
+At start-up, probe every source once and build the panel list from what works. Pick the highest-priority panels up to the cap: 8 panels when the screen is under 44 columns wide; 12 when it is 44 or more columns wide, or 16 when it is also at least 30 rows tall. Then lay them out in table order.
 Order
 Panel
 Id
@@ -255,7 +255,7 @@ NVMe °C
 nvme
 an nvme hwmon exists
 5
-A machine with no GPU or sensor panels therefore gets the reference order: CPU, RAM, SWAP, LOAD, NET↓, NET↑, DISK R, DISK W. With more than one GPU, the GPU, VID, VRAM, GPU °C and GPU W entries each repeat once per GPU, in GPU order. When one priority level does not fit in the cap, keep its panels in table order until the cap is full. Example: the OptiPlex media server run with sudo has 16 panels. On a wide screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, GPU W, PWR, TX, SWAP, NET↓, NET↑ (LOAD, DISK R, DISK W and FAN are dropped). On a narrow screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, NET↓, NET↑. DISK R and DISK W share priority 4 with SWAP and LOAD, so they drop out before power.
+A machine with no GPU or sensor panels therefore gets the reference order: CPU, RAM, SWAP, LOAD, NET↓, NET↑, DISK R, DISK W. With more than one GPU, the GPU, VID, VRAM, GPU °C and GPU W entries each repeat once per GPU, in GPU order. When one priority level does not fit in the cap, keep its panels in table order until the cap is full. Example: the OptiPlex media server run with sudo has 16 panels. A wide screen at least 30 rows tall shows all of them in 4 rows. A shorter wide screen shows CPU, GPU, VID, RAM, CPU °C, CPU W, GPU W, PWR, TX, SWAP, NET↓, NET↑ (LOAD, DISK R, DISK W and FAN are dropped). On a narrow screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, NET↓, NET↑. DISK R and DISK W share priority 4 with SWAP and LOAD, so they drop out before power.
 Re-probe only on start. A source that is missing at start-up has no panel. A source that stops answering later (driver unloaded, file permission changed) keeps its panel and shows – as its value; it must never crash the app.
 Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and their order exactly, ignoring priority and cap. It takes the ids from the table, plus net (netrx,nettx) and disk (diskr,diskw). On a multi-GPU machine, gpu means every GPU and gpu1 means only GPU1; the same goes for vid, vram, gputemp and gpuw. An unknown id prints the valid ids and exits with status 2. A known id whose source was not detected is skipped with a warning on stderr; it is never shown as 0. --list-panels prints the detected panels with their ids and sources and exits.
 Process table

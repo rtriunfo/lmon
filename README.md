@@ -112,7 +112,7 @@ lmon --version          # print the installed version
 
 `--panels` also accepts `net` (both network panels) and `disk` (both disk panels). On a machine with several GPUs, `gpu` means every GPU and `gpu1` means only the second; the same applies to `vid`, `vram`, `gputemp` and `gpuw`.
 
-Up to 12 panels are shown on screens 44 columns or wider (4 per row), and up to 8 on narrower screens (2 per row). When more are available, the most important ones are kept: CPU, GPU and RAM first, then VID, temperatures and network, then power and TX, then SWAP, LOAD and disk, then FAN and NVMe. Use `--panels` to choose your own set.
+Screens 44 columns or wider show 4 boxes per row: up to 12 panels, or 16 when the screen is at least 30 rows tall (the 4th row takes its space from the process table). Narrower screens show 2 per row, up to 8. When more are available, the most important ones are kept: CPU, GPU and RAM first, then VID, temperatures and network, then power and TX, then SWAP, LOAD and disk, then FAN and NVMe. Use `--panels` to choose your own set.
 
 Value colours: green under 60%, yellow from 60% to 85%, red above 85%. Temperatures turn yellow at 70° and red at 85°. Battery is inverted: yellow under 30%, red under 15%.
 

@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- Wide screens at least 30 rows tall show up to 16 panels in 4 rows (was 12). The process table gets shorter instead of the boxes, so running with sudo no longer drops LOAD, DISK R, DISK W and FAN.
+
 ## [1.1.0] - 2026-12-16
 
 - Add `release.sh` to cut releases: bump the version, write the changelog entry, commit, tag and push.

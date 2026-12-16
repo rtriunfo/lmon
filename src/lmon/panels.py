@@ -100,13 +100,20 @@ def build_panels(vals, gpus, sensors, tx_src):
     return P
 
 
-def cap_for(width):
-    return 12 if width >= 44 else 8
+TALL = 30   # rows: from this height a wide screen gets a 4th row of boxes
 
 
-def select(panels, width):
+def cap_for(width, height=0):
+    """Panels that fit: 2 per row on narrow screens (4 rows), 4 per row on wide
+    ones (3 rows, or 4 rows when the screen is TALL)."""
+    if width < 44:
+        return 8
+    return 16 if height >= TALL else 12
+
+
+def select(panels, width, height=0):
     """Keep the highest-priority panels up to the cap, then lay them out in table order."""
-    keep = sorted(panels, key=lambda p: (p.prio, p.order, p.gi))[:cap_for(width)]
+    keep = sorted(panels, key=lambda p: (p.prio, p.order, p.gi))[:cap_for(width, height)]
     return sorted(keep, key=lambda p: (p.order, p.gi))
 
 
