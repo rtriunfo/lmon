@@ -17,6 +17,11 @@ A terminal system monitor for Linux that stays readable on a phone over SSH. It 
 
 The screen is a grid of metric boxes, each with a bar-history graph, above a scrollable process table. lmon probes the machine at start-up and shows only the panels it can actually read, so a GPU, sensor or battery that isn't there is left out rather than shown as 0.
 
+<p align="center">
+  <img src="docs/iphone.png" width="360" alt="lmon over SSH on an iPhone Pro Max, run with sudo: 16 panels including VID, CPU/GPU power and PWR, above the process table">
+</p>
+<p align="center"><em>Over SSH on an iPhone Pro Max, run with sudo (Intel media server, 16 panels)</em></p>
+
 ## Requirements
 
 - Linux with Python 3.8 or newer (standard library only)
