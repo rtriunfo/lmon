@@ -5,7 +5,7 @@ lmon is a terminal system monitor for Linux that installs as a single executable
 The reference build is ~/.local/bin/lmon on miniserver (VMware VM, 2 CPUs, 5.3 GB, no GPU or sensors). It is about 300 lines of Python.
 Constraints
 • Python 3.8+ standard library only: curses, os, time, socket, collections, locale, threading, ctypes (NVML) and subprocess (nvidia-smi fallback). No psutil, no pip installs.
-• Runs as a normal user. Never requires root; a source that needs root is skipped. Run with sudo (or after a udev rule makes RAPL readable), lmon adds the root-only panels: power (CPU W, GPU W for the integrated Intel GPU, PWR) and the Intel video engines (VID). As root the per-process GPU column also covers other users' processes.
+• Runs as a normal user. Never requires root; a source that needs root is skipped. Run with sudo, or after access.sh (a RAPL udev rule plus kernel.perf_event_paranoid = 0) opens those counters to normal users, lmon adds the root-only panels: power (CPU W, GPU W for the integrated Intel GPU, PWR) and the Intel video engines (VID). As root the per-process GPU column also covers other users' processes.
 • Reads kernel interfaces (/proc, /sys) directly. The only allowed subprocess is nvidia-smi, for NVIDIA GPUs.
 • Degrades gracefully: a file, driver or sensor that is missing at start-up has no panel, and one that disappears later shows –. Neither crashes the app.
 • Total sampling cost stays under 2% of one core at the 1000 ms default interval, counting any helper process lmon starts (so nvidia-smi is a fallback, not the main NVIDIA path).
@@ -168,7 +168,7 @@ a GPU was detected
 3
 VID % (Intel video engines: Quick Sync encode, decode and scaling)
 vid
-the i915 video engine counters can be opened (root or CAP_PERFMON)
+the i915 video engine counters can be opened (root, CAP_PERFMON or perf_event_paranoid ≤ 0)
 2
 4
 RAM %

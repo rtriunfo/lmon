@@ -15,6 +15,7 @@ python3 build.py OUT [BUILD]             # bundle the zipapp (reproducible bytes
 ./release.sh patch|minor|major --yes     # bump, changelog, commit, tag, push, GitHub release
 ./release.sh --github vX.Y.Z             # (re)publish the GitHub release for an existing tag
 ./release.sh --brew vX.Y.Z               # (re)point the Homebrew formula at an existing tag
+sudo ./access.sh [--status|--remove]     # power + VID panels without root (udev rule + perf sysctl)
 ```
 
 ## Hard rules

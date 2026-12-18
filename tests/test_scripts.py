@@ -178,3 +178,89 @@ class ReleaseTest(TempDirTest):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AccessTest(TempDirTest):
+    """access.sh against a fake root (LMON_ACCESS_ROOT)."""
+
+    def setUp(self):
+        super().setUp()
+        self.energy = []
+        for d in ('intel-rapl:0', 'intel-rapl:0:0'):
+            path = os.path.join(self.tmp, 'sys', 'class', 'powercap', d)
+            os.makedirs(path)
+            f = os.path.join(path, 'energy_uj')
+            with open(f, 'w') as fh:
+                fh.write('1\n')
+            os.chmod(f, 0o400)
+            self.energy.append(f)
+        os.makedirs(os.path.join(self.tmp, 'proc', 'sys', 'kernel'))
+        self.paranoid = os.path.join(self.tmp, 'proc', 'sys', 'kernel', 'perf_event_paranoid')
+        self.write(self.paranoid, '4\n')
+
+    def write(self, path, text):
+        with open(path, 'w') as f:
+            f.write(text)
+
+    def read(self, path):
+        with open(path) as f:
+            return f.read()
+
+    def access(self, *args):
+        return run(['sh', os.path.join(REPO, 'access.sh')] + list(args),
+                   env={'LMON_ACCESS_ROOT': self.tmp}, check=False)
+
+    def modes(self):
+        return [oct(os.stat(f).st_mode & 0o777) for f in self.energy]
+
+    def test_enable_twice_then_remove_restores(self):
+        self.assertIn('0 of 2', self.access('--status').stdout)
+        r = self.access()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('2 of 2 RAPL counters readable by everyone, udev rule installed', r.stdout)
+        self.assertIn('perf_event_paranoid = 0 (allowed), set at boot', r.stdout)
+        self.assertEqual(self.modes(), ['0o444', '0o444'])
+        self.assertEqual(self.read(self.paranoid).strip(), '0')
+        rule = self.read(os.path.join(self.tmp, 'etc', 'udev', 'rules.d', '90-lmon-rapl.rules'))
+        self.assertIn('chmod 0444 /sys%p/energy_uj', rule)
+        self.access()                       # again: must still remember the original 4
+        r = self.access('--remove')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.read(self.paranoid).strip(), '4')
+        self.assertEqual(self.modes(), ['0o400', '0o400'])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, 'etc', 'sysctl.d', '90-lmon.conf')))
+        self.assertIn('root only', r.stdout)
+
+    def test_replaces_the_old_hand_made_rule(self):
+        rules = os.path.join(self.tmp, 'etc', 'udev', 'rules.d')
+        os.makedirs(rules)
+        old = os.path.join(rules, '90-rapl.rules')
+        self.write(old, 'SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*",\n  RUN+="/bin/chmod 0444 /sys%p/energy_uj"\n')
+        self.assertIn('removed the old rule', self.access().stdout)
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(os.path.join(rules, '90-lmon-rapl.rules')))
+
+    def test_hand_made_conf_is_not_restored_to_zero(self):
+        conf_dir = os.path.join(self.tmp, 'etc', 'sysctl.d')
+        os.makedirs(conf_dir)
+        self.write(os.path.join(conf_dir, '90-lmon.conf'), 'kernel.perf_event_paranoid=0\n')
+        self.write(self.paranoid, '0\n')
+        self.access()
+        self.assertIn('# previous: unknown', self.read(os.path.join(conf_dir, '90-lmon.conf')))
+        r = self.access('--remove')
+        self.assertIn('reboot to return to the system default', r.stdout)
+        self.assertEqual(self.read(self.paranoid).strip(), '0')
+
+    def test_hand_made_conf_is_not_restored_to_zero(self):
+        conf_dir = os.path.join(self.tmp, 'etc', 'sysctl.d')
+        os.makedirs(conf_dir)
+        self.write(os.path.join(conf_dir, '90-lmon.conf'), 'kernel.perf_event_paranoid=0\n')
+        self.write(self.paranoid, '0\n')
+        self.access()
+        self.assertIn('# previous: unknown', self.read(os.path.join(conf_dir, '90-lmon.conf')))
+        r = self.access('--remove')
+        self.assertIn('reboot to return to the system default', r.stdout)
+        self.assertEqual(self.read(self.paranoid).strip(), '0')
+
+    def test_bad_option(self):
+        self.assertEqual(self.access('--nope').returncode, 2)
