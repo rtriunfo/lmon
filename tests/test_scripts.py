@@ -136,7 +136,15 @@ class ReleaseTest(TempDirTest):
             f.write('class Lmon < Formula\n'
                     '  url "https://github.com/o/r/archive/refs/tags/v1.0.0.tar.gz"\n'
                     '  sha256 "%s"\n'
-                    'end\n' % ('0' * 64))
+                    '  license "MIT"\n'
+                    '\n'
+                    '  bottle do\n'
+                    '    root_url "https://github.com/o/homebrew-r/releases/download/lmon-1.0.0"\n'
+                    '    sha256 cellar: :any_skip_relocation, all: "%s"\n'
+                    '  end\n'
+                    '\n'
+                    '  depends_on :linux\n'
+                    'end\n' % ('0' * 64, '1' * 64))
         run(['git', 'init', '-q', '-b', 'main', tap])
         run(['git', 'add', '-A'], cwd=tap)
         run(['git', 'commit', '-qm', 'Initial'], cwd=tap)
@@ -152,6 +160,7 @@ class ReleaseTest(TempDirTest):
             rb = f.read()
         self.assertIn('url "https://github.com/o/r/archive/refs/tags/v1.0.1.tar.gz"', rb)
         self.assertIn('sha256 "%s"' % ('ab' * 32), rb)
+        self.assertNotIn('bottle do', rb)       # the old version's bottle is dropped
         self.assertIn('lmon 1.0.1', run(['git', 'log', '-1', '--format=%s'], cwd=tap).stdout)
         r = run(['sh', './release.sh', '--brew', 'v1.0.1'], cwd=self.work, env=env, check=False)
         self.assertIn('already at v1.0.1', r.stdout)

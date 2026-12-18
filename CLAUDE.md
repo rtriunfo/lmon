@@ -46,7 +46,7 @@ lmon --enable-extra|--disable-extra|--extra-status   # power + VID without root 
 - When behaviour, a panel, a source or the layout rules change, update README.md and lmon-spec.md in the same change.
 - Versions follow semver, and the version lives in `src/lmon/__init__.py` (`VERSION`). Cut releases only from a clean, up-to-date `main` with `release.sh`; don't tag by hand. After releasing, run `./install.sh` to update this machine.
 - The repo is public (github.com/rtriunfo/lmon). Releases carry the built `lmon` as an asset.
-- Homebrew: the tap is github.com/rtriunfo/homebrew-lmon, checked out at `../homebrew-lmon`. `release.sh` bumps `Formula/lmon.rb` (url + sha256) after each release; `./release.sh --brew vX.Y.Z` redoes it. The formula builds with `build.py` and swaps the zipapp shebang for brew's Python, byte-wise. Check formula changes with `brew audit --strict rtriunfo/lmon/lmon` and `brew test rtriunfo/lmon/lmon`.
+- Homebrew: the tap is github.com/rtriunfo/homebrew-lmon, checked out at `../homebrew-lmon`. `release.sh` bumps `Formula/lmon.rb` (url + sha256) after each release; `./release.sh --brew vX.Y.Z` redoes it. The formula builds with `build.py`, installs the untouched zipapp in `libexec` and a `bin/lmon` sh wrapper that runs it with brew's Python. `release.sh` then builds an `all` bottle locally (`brew install --build-bottle`, `brew bottle --json`), uploads it to a `lmon-X.Y.Z` release on the tap repo and writes the `bottle do` block; without a bottle, `brew install` demands a C compiler. Check formula changes with `brew audit --strict rtriunfo/lmon/lmon` and `brew test rtriunfo/lmon/lmon`.
 
 ## Machine this is developed on
 

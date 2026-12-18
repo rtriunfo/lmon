@@ -106,8 +106,13 @@ update_tap() {
         fi
         sha=$(sha256sum "$tgz" | cut -d' ' -f1); rm -f "$tgz"
     fi
-    sed -e "s#^\( *url \)\".*\"\$#\1\"$url\"#" -e "s#^\( *sha256 \)\"[0-9a-f]*\"\$#\1\"$sha\"#" \
-        "$formula" > "$formula.tmp" && mv "$formula.tmp" "$formula"
+    # New url and sha256; drop a bottle block that belongs to another version.
+    sed -e "s#^\( *url \)\".*\"\$#\1\"$url\"#" -e "s#^\( *sha256 \)\"[0-9a-f]*\"\$#\1\"$sha\"#" "$formula" \
+        | awk -v keep="/lmon-$2\"" '
+            /^  bottle do$/ { blk = $0 "\n"; inb = 1; next }
+            inb { blk = blk $0 "\n"; if ($0 == "  end") { inb = 0; if (index(blk, keep)) printf "%s", blk; else skip = 1 }; next }
+            skip && /^$/ { skip = 0; next }
+            { skip = 0; print }' > "$formula.tmp" && mv "$formula.tmp" "$formula"
     if git -C "$tap" diff --quiet; then
         echo "Homebrew formula already at $1"; return 0
     fi
@@ -122,12 +127,72 @@ update_tap() {
     fi
 }
 
+# bottle_tap VERSION - build a bottle of the tap's lmon on this machine, attach it to
+# a release lmon-VERSION of the tap repo, and add the bottle block to the formula, so
+# `brew install` needs no compiler. lmon is pure Python, so one "all" bottle serves
+# every Linux machine. Needs brew and gh; skipped (formula still installs from source)
+# without them or when the tap isn't on GitHub.
+bottle_tap() {
+    tap=${LMON_TAP:-../homebrew-lmon}
+    formula=$tap/Formula/lmon.rb
+    [ -f "$formula" ] || return 0
+    case $(git -C "$tap" remote get-url origin 2>/dev/null) in
+        *github.com[:/]*) ;;
+        *) return 0 ;;
+    esac
+    if grep -q "releases/download/lmon-$1\"" "$formula"; then
+        echo "Homebrew bottle already published for $1"; return 0
+    fi
+    if ! command -v brew >/dev/null 2>&1 || ! command -v gh >/dev/null 2>&1; then
+        echo "brew or gh missing; no Homebrew bottle (installs will build from source)"; return 0
+    fi
+    repo=$(git -C "$tap" remote get-url origin | sed -e 's#^git@github.com:##' -e 's#^https://github.com/##' -e 's#\.git$##')
+    btap=${repo%%/*}/${repo#*/homebrew-}       # rtriunfo/homebrew-lmon -> rtriunfo/lmon
+    export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ENV_HINTS=1
+    brew tap "$btap" >/dev/null 2>&1 || true
+    bdir=$(brew --repository "$btap")
+    git -C "$bdir" pull -q --ff-only || { echo "couldn't update brew's copy of $btap; no bottle"; return 0; }
+    work=$(mktemp -d)
+    brew uninstall --ignore-dependencies lmon >/dev/null 2>&1 || true
+    if ! brew install --build-bottle "$btap/lmon" </dev/null >"$work/log" 2>&1 \
+        || ! (cd "$work" && brew bottle --json --no-rebuild \
+                --root-url="https://github.com/$repo/releases/download/lmon-$1" "$btap/lmon" \
+                </dev/null >>"$work/log" 2>&1); then
+        echo "building the Homebrew bottle failed (log: $work/log); installs will build from source"
+        return 0
+    fi
+    built=$(ls "$work"/lmon--"$1".*.bottle.tar.gz)
+    asset=$work/lmon-$1.all.bottle.tar.gz
+    cp "$built" "$asset"
+    bsha=$(sha256sum "$asset" | cut -d' ' -f1)
+    cellar=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(list(d.values())[0]["bottle"].get("cellar") or "any_skip_relocation")' "$work"/*.bottle.json)
+    case $cellar in /*) cellar="\"$cellar\"" ;; *) cellar=":$cellar" ;; esac
+    if ! gh release create "lmon-$1" "$asset" --repo "$repo" --title "lmon $1 bottle" \
+            --notes "Homebrew bottle for lmon $1 (all Linux architectures)." >/dev/null; then
+        echo "uploading the bottle to $repo failed; installs will build from source"; return 0
+    fi
+    awk -v ver="$1" -v repo="$repo" -v sha="$bsha" -v cellar="$cellar" '
+        { print }
+        /^  license / && !done {
+            print ""; print "  bottle do"
+            print "    root_url \"https://github.com/" repo "/releases/download/lmon-" ver "\""
+            print "    sha256 cellar: " cellar ", all: \"" sha "\""
+            print "  end"; done = 1
+        }' "$formula" > "$formula.tmp" && mv "$formula.tmp" "$formula"
+    git -C "$tap" commit -q -am "lmon $1: bottle" && git -C "$tap" push -q \
+        && echo "published the Homebrew bottle for $1" \
+        || echo "bottle uploaded, but committing or pushing the formula failed"
+    git -C "$bdir" pull -q --ff-only || true
+    rm -rf "$work"
+}
+
 # brew_only vX.Y.Z - update the Homebrew formula for an existing tag.
 brew_only() {
     set -eu
     cd "$(dirname "$0")"
     git rev-parse -q --verify "refs/tags/$1" >/dev/null || die "no tag $1"
     LMON_TAP=${LMON_TAP:-../homebrew-lmon} update_tap "$1" "${1#v}"
+    LMON_TAP=${LMON_TAP:-../homebrew-lmon} bottle_tap "${1#v}"
 }
 
 main() {
@@ -266,7 +331,7 @@ EOF
         git push -q --follow-tags origin main
         echo "pushed to origin"
         gh_release "$tag" "$new" "$notes"
-        if on_github; then update_tap "$tag" "$new"; fi
+        if on_github; then update_tap "$tag" "$new"; bottle_tap "$new"; fi
     else
         echo "not pushed; run: git push --follow-tags"
     fi

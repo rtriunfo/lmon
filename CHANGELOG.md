@@ -10,6 +10,7 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- Homebrew installs no longer need a C compiler: each release now publishes a prebuilt bottle. The formula runs the untouched lmon zipapp through a small wrapper with Homebrew's Python.
 ## [1.3.0] - 2026-12-18
 
 - `lmon --enable-extra`: one command, with one sudo password prompt, to get the power and VID panels without running lmon as root. It installs a RAPL udev rule and sets `kernel.perf_event_paranoid = 0`, now and at boot. `--extra-status` shows what is enabled and `--disable-extra` undoes it. `--list-panels` suggests it when the counters are root only. `access.sh` does the same from a clone.

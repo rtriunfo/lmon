@@ -39,7 +39,7 @@ brew install rtriunfo/lmon/lmon
 brew upgrade lmon          # after a new release
 ```
 
-This uses the [rtriunfo/homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) tap and builds lmon against Homebrew's Python. `lmon --version` shows `(brew)` in place of a git commit. lmon is Linux-only, so there's no macOS formula. If you also installed with `install.sh`, whichever of `~/.local/bin` and Homebrew's `bin` comes first on your `PATH` wins; brew warns about this. Remove one with `./install.sh --uninstall` or `brew uninstall lmon`.
+This uses the [rtriunfo/homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) tap. It installs a prebuilt bottle (lmon is pure Python, so one bottle fits every Linux machine), so no compiler is needed, and runs lmon with Homebrew's Python. `lmon --version` shows `(brew)` in place of a git commit. lmon is Linux-only, so there's no macOS formula. If you also installed with `install.sh`, whichever of `~/.local/bin` and Homebrew's `bin` comes first on your `PATH` wins; brew warns about this. Remove one with `./install.sh --uninstall` or `brew uninstall lmon`.
 
 ### From a clone
 
@@ -256,7 +256,7 @@ It does the following:
 4. Opens the changelog in your editor (`$VISUAL` or `$EDITOR`, else `vi`) so you can polish the notes, then asks for confirmation. Answering no undoes the changes.
 5. Commits `Release X.Y.Z`, tags `vX.Y.Z` and pushes both.
 6. Publishes a GitHub release for the tag (needs `gh` logged in), with the notes and the built `lmon` file attached. To publish or retry one for a tag that already exists, use `./release.sh --github vX.Y.Z`.
-7. Updates the Homebrew formula: if a checkout of [homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) sits next to this one (`../homebrew-lmon`, or set `LMON_TAP`), it points `Formula/lmon.rb` at the new tag's tarball and sha256, commits and pushes. To redo it for an existing tag, use `./release.sh --brew vX.Y.Z`.
+7. Updates the Homebrew formula: if a checkout of [homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) sits next to this one (`../homebrew-lmon`, or set `LMON_TAP`), it points `Formula/lmon.rb` at the new tag's tarball and sha256, commits and pushes. If `brew` and `gh` are on this machine, it then builds a bottle, attaches it to a `lmon-X.Y.Z` release of the tap repo and adds the `bottle do` block, so installs need no compiler. To redo either step for an existing tag, use `./release.sh --brew vX.Y.Z`.
 
 Then run `./install.sh` on each machine to pick up the new version.
 
