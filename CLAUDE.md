@@ -15,7 +15,7 @@ python3 build.py OUT [BUILD]             # bundle the zipapp (reproducible bytes
 ./release.sh patch|minor|major --yes     # bump, changelog, commit, tag, push, GitHub release
 ./release.sh --github vX.Y.Z             # (re)publish the GitHub release for an existing tag
 ./release.sh --brew vX.Y.Z               # (re)point the Homebrew formula at an existing tag
-sudo ./access.sh [--status|--remove]     # power + VID panels without root (udev rule + perf sysctl)
+lmon --enable-extra|--disable-extra|--extra-status   # power + VID without root (src/lmon/access.py; re-runs itself via sudo)
 ```
 
 ## Hard rules
@@ -50,4 +50,4 @@ sudo ./access.sh [--status|--remove]     # power + VID panels without root (udev
 
 ## Machine this is developed on
 
-The machine is a Dell OptiPlex 7060 (hostname mediabox), with an i7-8700T and UHD 630 graphics (i915, `0000:00:02.0`), running kernel 7.0 and Plex. It has no NVIDIA or AMD GPU, so those paths are covered only by the fake-tree tests. Without root it has RAPL but can't read it, and `perf_event_paranoid` is 4, so the power and VID panels appear only under sudo.
+The machine is a Dell OptiPlex 7060 (hostname mediabox), with an i7-8700T and UHD 630 graphics (i915, `0000:00:02.0`), running kernel 7.0 and Plex. It has no NVIDIA or AMD GPU, so those paths are covered only by the fake-tree tests. Out of the box RAPL is root only and `perf_event_paranoid` is 4. The user has opened both (`perf_event_paranoid = 0`, RAPL readable), so power and VID show without sudo here; tests must not depend on that.

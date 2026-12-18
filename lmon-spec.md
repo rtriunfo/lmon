@@ -5,7 +5,7 @@ lmon is a terminal system monitor for Linux that installs as a single executable
 The reference build is ~/.local/bin/lmon on miniserver (VMware VM, 2 CPUs, 5.3 GB, no GPU or sensors). It is about 300 lines of Python.
 Constraints
 • Python 3.8+ standard library only: curses, os, time, socket, collections, locale, threading, ctypes (NVML) and subprocess (nvidia-smi fallback). No psutil, no pip installs.
-• Runs as a normal user. Never requires root; a source that needs root is skipped. Run with sudo, or after access.sh (a RAPL udev rule plus kernel.perf_event_paranoid = 0) opens those counters to normal users, lmon adds the root-only panels: power (CPU W, GPU W for the integrated Intel GPU, PWR) and the Intel video engines (VID). As root the per-process GPU column also covers other users' processes.
+• Runs as a normal user. Never requires root; a source that needs root is skipped. Run with sudo, or after lmon --enable-extra (a RAPL udev rule plus kernel.perf_event_paranoid = 0, applied once through sudo) opens those counters to normal users, lmon adds the root-only panels: power (CPU W, GPU W for the integrated Intel GPU, PWR) and the Intel video engines (VID). As root the per-process GPU column also covers other users' processes.
 • Reads kernel interfaces (/proc, /sys) directly. The only allowed subprocess is nvidia-smi, for NVIDIA GPUs.
 • Degrades gracefully: a file, driver or sensor that is missing at start-up has no panel, and one that disappears later shows –. Neither crashes the app.
 • Total sampling cost stays under 2% of one core at the 1000 ms default interval, counting any helper process lmon starts (so nvidia-smi is a fallback, not the main NVIDIA path).
@@ -324,6 +324,12 @@ print the detected panels with their ids and source paths and exit
 starting sample interval, clamped to 250–5000
 --version
 print lmon <VERSION>, plus (<commit>) when installed by install.sh, and exit
+--enable-extra
+open the RAPL energy counters (a udev rule, plus chmod now) and set kernel.perf_event_paranoid = 0 (a sysctl.d file, plus now), so the power and VID panels work without root. As a normal user lmon re-runs itself as sudo <python> <its own path> --enable-extra, so sudo asks for the password once. Records the previous paranoid value; replaces the older hand-made 90-rapl.rules
+--disable-extra
+undo --enable-extra, restoring the recorded paranoid value (or saying to reboot when none was recorded)
+--extra-status
+print whether the counters are open, needs no root. --list-panels also prints a one-line hint on stderr when RAPL or the i915 PMU exists but is root only
 Testing: --dump is the main test hook. The live mode needs a real terminal, and terminal monitors started from a script can hang instead of exiting. Check these renders on each target machine:
 • lmon --dump 54x50 (portrait phone): 4 boxes per row, readable titles
 • lmon --dump 38x34 (narrow): 2 boxes per row, panel cap of 8
@@ -344,6 +350,7 @@ Code layout: the source is a package in src/lmon/, one module per concern:
 • app: start-up probing and sampling
 • render: layout and drawing
 • cli: options, --dump and the live curses view
+• access: --enable-extra, --disable-extra and --extra-status
 ./lmon at the repository root runs the package from the checkout. build.py bundles it into one executable zipapp (still standard library only), byte-for-byte reproducible from the same sources.
 Install: run ./install.sh from the git checkout (./install.sh --pull to update). It checks the Python version, builds the single file with the git commit written into lmon.BUILD, smoke-tests it with --version and --dump, then atomically replaces ~/.local/bin/lmon. Make sure ~/.local/bin is on PATH. No root and no packages are needed. NVIDIA panels use the driver's own libnvidia-ml.so.1, or its nvidia-smi as a fallback.
 Unit tests: python3 -m unittest discover -s tests runs the suite (standard library unittest, about 10 s). Tests build fake /proc and /sys trees in temporary directories (tests/fakesys.py), including the reference miniserver and an Intel media server. Whole frames are compared with snapshot files in tests/snapshots/; after an intended change to the screen, regenerate them with UPDATE_SNAPSHOTS=1 and review the diff. The suite also drives the real ./lmon (--dump, --list-panels and a live run in a pseudo-terminal), and runs build.py, install.sh and release.sh in temporary folders and git repos.

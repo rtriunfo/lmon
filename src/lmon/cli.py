@@ -9,12 +9,19 @@ from .panels import GPU_IDS, PANEL_IDS, UnknownPanel
 from .render import NO_ATTRS, proc_rows_visible, render
 
 USAGE = '''usage: lmon [--interval MS] [--panels a,b,c] [--list-panels] [--dump WxH] [--version]
+       lmon --enable-extra | --disable-extra | --extra-status
 
   --interval MS   starting sample interval (250-5000, default 1000)
   --panels a,b,c  fixed panel list and order (ids: %s, net, disk)
   --list-panels   print the detected panels with their sources and exit
   --dump WxH      sample twice 1 s apart, print one frame as plain text and exit
   --version       print the version and exit
+
+  --enable-extra  let normal users read power and video-engine counters, now and
+                  at boot, so the CPU W, GPU W, PWR and VID panels show without
+                  sudo (asks for your sudo password once)
+  --disable-extra undo --enable-extra
+  --extra-status  show whether those counters are open
 ''' % ', '.join(PANEL_IDS)
 
 INTERVAL_MIN, INTERVAL_MAX, INTERVAL_STEP = 250, 5000, 250
@@ -27,6 +34,7 @@ class Options:
     dump = None       # (width, height)
     version = False
     help = False
+    extra = None      # 'enable', 'disable' or 'status'
 
 
 class UsageError(Exception):
@@ -67,6 +75,9 @@ def parse_args(argv):
             o.list_panels = True
         elif a == '--version':
             o.version = True
+        elif a in ('--enable-extra', '--disable-extra', '--extra-status'):
+            o.extra = {'--enable-extra': 'enable', '--disable-extra': 'disable',
+                       '--extra-status': 'status'}[a]
         elif a in ('-h', '--help'):
             o.help = True
         else:
@@ -84,7 +95,43 @@ def list_panels(app):
     return lines
 
 
-def main(argv=None, out=None, err=None, app_factory=None):
+def self_command():
+    """The command that runs this lmon again: the interpreter plus the zipapp or
+    ./lmon launcher, by absolute path (sudo has its own PATH)."""
+    return [sys.executable, os.path.realpath(sys.argv[0])]
+
+
+def extra(action, out, err, uid=None, sudo=None):
+    """--enable-extra / --disable-extra / --extra-status. As a normal user, enable and
+    disable re-run this lmon through sudo, which asks for the password."""
+    from . import access, fs
+    if action == 'status':
+        for ln in access.status():
+            out.write(ln + '\n')
+        return 0
+    uid = os.geteuid() if uid is None else uid
+    if uid != 0 and not fs.ROOT:
+        cmd = ['sudo'] + self_command() + ['--%s-extra' % action]
+        err.write('lmon: %s extra counters needs root; running: sudo lmon --%s-extra\n'
+                  % (action, action))
+        if sudo is None:
+            import subprocess
+            sudo = subprocess.call
+        try:
+            return sudo(cmd)
+        except OSError as e:
+            err.write('lmon: could not run sudo (%s)\n' % e)
+            return 1
+    say = lambda ln: out.write(ln + '\n')
+    try:
+        (access.enable if action == 'enable' else access.disable)(say)
+    except OSError as e:
+        err.write('lmon: %s\n' % e)
+        return 1
+    return 0
+
+
+def main(argv=None, out=None, err=None, app_factory=None, uid=None, sudo=None):
     argv = sys.argv[1:] if argv is None else argv
     out = out or sys.stdout
     err = err or sys.stderr
@@ -99,6 +146,8 @@ def main(argv=None, out=None, err=None, app_factory=None):
     if o.version:
         out.write(version_string() + '\n')
         return 0
+    if o.extra:
+        return extra(o.extra, out, err, uid, sudo)
 
     locale.setlocale(locale.LC_ALL, '')
     if app_factory is None:
@@ -118,6 +167,10 @@ def main(argv=None, out=None, err=None, app_factory=None):
     if o.list_panels:
         for ln in list_panels(app):
             out.write(ln + '\n')
+        from . import access
+        tip = access.hint(os.geteuid() if uid is None else uid)
+        if tip:
+            err.write('lmon: %s\n' % tip)
         return 0
 
     if o.dump:

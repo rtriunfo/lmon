@@ -127,7 +127,7 @@ lmon --version          # print the installed version
 | `vram` | VRAM | the GPU reports VRAM (AMD, NVIDIA) | sysfs or NVML |
 | `cputemp` | CPU ° | a CPU temperature sensor is found | `coretemp`, `k10temp`, `zenpower`, thermal zones |
 | `gputemp` | GPU ° | the GPU reports a temperature | hwmon or NVML |
-| `cpuw` | CPU W | RAPL is readable (root, or `access.sh`) | RAPL `core`, else `package` |
+| `cpuw` | CPU W | RAPL is readable (root, or `lmon --enable-extra`) | RAPL `core`, else `package` |
 | `gpuw` | GPU W | the GPU reports power | hwmon or NVML; integrated Intel: RAPL `uncore` |
 | `pwr` | PWR | RAPL is readable | RAPL `psys`, else `package` + `dram`: the chip and memory, not wall power |
 | `tx` | TX | a media server (Plex, Jellyfin, Emby) is visible | process command lines |
@@ -164,17 +164,19 @@ Some readings are root only on current kernels:
 - **VID**: how busy the Intel GPU's video engines are. These are the engines Quick Sync and VAAPI use to decode, encode and scale video. During a Plex hardware transcode, `TX` shows `hw` and `VID` rises; if `TX` says `hw` but `VID` stays at 0, the transcode isn't really on the GPU.
 - **GPU use for every process**: the GPU column covers other users' processes too, so the Plex Transcoder shows its own GPU %.
 
-**Without sudo (recommended):** `access.sh` opens up the power and VID counters to normal users, now and at every boot. Then plain `lmon`, including the Homebrew one, shows those panels:
+**Without sudo (recommended):** run this once and enter your password when sudo asks:
 
 ```sh
-sudo ./access.sh              # from a clone
-./access.sh --status          # what is enabled
-sudo ./access.sh --remove     # undo, restoring the previous settings
+lmon --enable-extra       # open the power and VID counters to normal users, now and at boot
+lmon --extra-status       # what is enabled (no password)
+lmon --disable-extra      # undo, restoring the previous settings
 ```
 
-Without a clone, download it first: `curl -fsSLO https://raw.githubusercontent.com/rtriunfo/lmon/main/access.sh`, read it, then `sudo sh access.sh`.
+From then on plain `lmon`, including the Homebrew one, shows those panels. `lmon --list-panels` reminds you of this when the counters exist but are root only. (`sudo ./access.sh` in a clone does the same.)
 
 It installs a udev rule that makes the RAPL energy counters readable (`/etc/udev/rules.d/90-lmon-rapl.rules`), and sets `kernel.perf_event_paranoid = 0` (`/etc/sysctl.d/90-lmon.conf`) so normal users can open the i915 perf counters. Both are root only by default because they can leak information to other local users: power readings through a side channel (CVE-2020-8694), perf counters through system-wide profiling. Exploiting either takes effort and matters most on shared machines. On a single-user home server the risk is small, but it is your call. The GPU column still covers only your own processes.
+
+To do this, lmon runs itself once as root (`sudo <python> <path to lmon> --enable-extra`). With a Homebrew or `~/.local/bin` install, that file is writable by your user, so this is the same trust as running any of your own scripts with sudo once. lmon never runs as root afterwards.
 
 **With sudo:** to also see every user's GPU use, run lmon as root from a root-owned copy:
 
@@ -191,7 +193,7 @@ The process table lists every process with PID, name and arguments, CPU % and me
 
 ## Notes
 
-- lmon never needs root. Sources that need root, such as power and the Intel video engines, are skipped unless you run `access.sh` once or run lmon with sudo (see above).
+- lmon never needs root. Sources that need root, such as power and the Intel video engines, are skipped unless you run `lmon --enable-extra` once or run lmon with sudo (see above).
 - Sampling uses under 2% of one core at the default 1 s interval. Most of that is the kernel producing `/proc/<pid>/stat` for the process table.
 - A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for sources at start-up, so restart it to pick up new hardware or a media server started later.
 - The design and data sources are described in detail in [lmon-spec.md](lmon-spec.md).
@@ -206,7 +208,7 @@ The code is a Python package in `src/lmon/`, one small module per job:
 | `fmt.py` | Number and text formats (`12.3G`, `11h 40m`, `…`) |
 | `system.py` | CPU, RAM, SWAP, LOAD, NET and DISK |
 | `gpu.py`, `nvidia.py` | GPU detection and sampling: Intel, AMD, and NVIDIA through NVML or `nvidia-smi` |
-| `pmu.py` | Intel video engine use from the i915 perf counters (VID, root only) |
+| `pmu.py` | Intel video engine use from the i915 perf counters (VID; root, or after `--enable-extra`) |
 | `sensors.py` | Temperatures, fans, power (RAPL) and batteries |
 | `procs.py` | The process table, and per-process GPU use from DRM `fdinfo` |
 | `media.py` | The TX transcode panel |
@@ -214,6 +216,7 @@ The code is a Python package in `src/lmon/`, one small module per job:
 | `app.py` | Start-up probing and one sample per tick |
 | `render.py` | Grid layout and drawing into a plain-text canvas |
 | `cli.py` | Command-line options, `--dump`, and the live curses view with its keys |
+| `access.py` | `--enable-extra` / `--disable-extra` / `--extra-status`: open the power and VID counters to normal users |
 
 Run lmon straight from the checkout with `./lmon`; there is no need to install while working on it. `python3 build.py FILE` bundles the package into one executable file, which is what `install.sh` installs.
 
