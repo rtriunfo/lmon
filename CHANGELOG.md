@@ -10,6 +10,7 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- Homebrew (Linux): `brew install rtriunfo/lmon/lmon` from the new rtriunfo/homebrew-lmon tap. `release.sh` updates the formula on each release, and `./release.sh --brew vX.Y.Z` redoes it for an existing tag.
 - `release.sh` now publishes a GitHub release with the built `lmon` attached, and `./release.sh --github vX.Y.Z` publishes one for an existing tag.
 
 ## [1.2.0] - 2026-12-16

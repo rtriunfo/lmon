@@ -30,13 +30,24 @@ The screen is a grid of metric boxes, each with a bar-history graph, above a scr
 
 ## Install
 
+Three ways, all giving the same single `lmon` file: Homebrew, a release download, or a clone with `install.sh`. The clone is best if you want to follow `main` or work on lmon.
+
+### Homebrew (Linux)
+
+```sh
+brew install rtriunfo/lmon/lmon
+brew upgrade lmon          # after a new release
+```
+
+This uses the [rtriunfo/homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) tap and builds lmon against Homebrew's Python. `lmon --version` shows `(brew)` in place of a git commit. lmon is Linux-only, so there's no macOS formula. If you also installed with `install.sh`, whichever of `~/.local/bin` and Homebrew's `bin` comes first on your `PATH` wins; brew warns about this. Remove one with `./install.sh --uninstall` or `brew uninstall lmon`.
+
+### From a clone
+
 ```sh
 git clone https://github.com/rtriunfo/lmon.git
 cd lmon
 ./install.sh
 ```
-
-The repository is private, so cloning needs GitHub access: run `gh auth login` first, or use `gh repo clone rtriunfo/lmon`.
 
 `install.sh` checks for Python 3.8 or newer, bundles the code in `src/lmon/` into one executable file, test-runs it, then installs it as `~/.local/bin/lmon`. It warns if that folder isn't on your `PATH`; most distributions add it automatically, otherwise add this line to `~/.bashrc` or `~/.zshrc`:
 
@@ -46,16 +57,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ### Install from a GitHub release
 
-Each [release](https://github.com/rtriunfo/lmon/releases) has the built `lmon` file attached, so you can install it without cloning or building. It's the same single executable `install.sh` produces. Because the repository is private, download it with `gh` (after `gh auth login`):
+Each [release](https://github.com/rtriunfo/lmon/releases) has the built `lmon` file attached, so you can install it without cloning or building. It's the same single executable `install.sh` produces. Download it with `curl`:
 
 ```sh
 mkdir -p ~/.local/bin
-gh release download --repo rtriunfo/lmon --pattern lmon --dir ~/.local/bin --clobber
+curl -fL -o ~/.local/bin/lmon https://github.com/rtriunfo/lmon/releases/latest/download/lmon
 chmod +x ~/.local/bin/lmon
 lmon --version
 ```
 
-That gets the latest release; put a tag such as `v1.2.0` after `download` to get a specific version. Run the same commands again to update. For a root-owned copy to use with sudo, download into a temporary folder and `sudo install -m 755 lmon /usr/local/bin/lmon`.
+For a specific version, use `https://github.com/rtriunfo/lmon/releases/download/v1.2.0/lmon`. With `gh`: `gh release download --repo rtriunfo/lmon --pattern lmon --dir ~/.local/bin --clobber`. Run the same commands again to update. For a root-owned copy to use with sudo, download into a temporary folder and `sudo install -m 755 lmon /usr/local/bin/lmon`.
 
 ### Update
 
@@ -240,6 +251,7 @@ It does the following:
 4. Opens the changelog in your editor (`$VISUAL` or `$EDITOR`, else `vi`) so you can polish the notes, then asks for confirmation. Answering no undoes the changes.
 5. Commits `Release X.Y.Z`, tags `vX.Y.Z` and pushes both.
 6. Publishes a GitHub release for the tag (needs `gh` logged in), with the notes and the built `lmon` file attached. To publish or retry one for a tag that already exists, use `./release.sh --github vX.Y.Z`.
+7. Updates the Homebrew formula: if a checkout of [homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) sits next to this one (`../homebrew-lmon`, or set `LMON_TAP`), it points `Formula/lmon.rb` at the new tag's tarball and sha256, commits and pushes. To redo it for an existing tag, use `./release.sh --brew vX.Y.Z`.
 
 Then run `./install.sh` on each machine to pick up the new version.
 
@@ -250,3 +262,7 @@ Then run `./install.sh` on each machine to pick up the new version.
 | `--no-push` | Commit and tag locally only; push later with `git push --follow-tags` |
 
 Tip: as you make changes, add a line for each under **Unreleased** in `CHANGELOG.md`. That gives better release notes than commit messages.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

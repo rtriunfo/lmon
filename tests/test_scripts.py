@@ -129,6 +129,41 @@ class ReleaseTest(TempDirTest):
         self.assertIn('1.0.0 -> 2.0.0', r.stdout)
         self.assertEqual(self.git('status', '--porcelain'), '')
 
+    def make_tap(self):
+        tap = os.path.join(self.tmp, 'homebrew-lmon')
+        os.makedirs(os.path.join(tap, 'Formula'))
+        with open(os.path.join(tap, 'Formula', 'lmon.rb'), 'w') as f:
+            f.write('class Lmon < Formula\n'
+                    '  url "https://github.com/o/r/archive/refs/tags/v1.0.0.tar.gz"\n'
+                    '  sha256 "%s"\n'
+                    'end\n' % ('0' * 64))
+        run(['git', 'init', '-q', '-b', 'main', tap])
+        run(['git', 'add', '-A'], cwd=tap)
+        run(['git', 'commit', '-qm', 'Initial'], cwd=tap)
+        return tap
+
+    def test_brew_updates_the_tap_formula(self):
+        tap = self.make_tap()
+        self.release('patch', '--yes')          # tags v1.0.1; the tap sits at ../homebrew-lmon
+        env = {'LMON_TARBALL_SHA': 'ab' * 32}
+        r = run(['sh', './release.sh', '--brew', 'v1.0.1'], cwd=self.work, env=env, check=False)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        with open(os.path.join(tap, 'Formula', 'lmon.rb')) as f:
+            rb = f.read()
+        self.assertIn('url "https://github.com/o/r/archive/refs/tags/v1.0.1.tar.gz"', rb)
+        self.assertIn('sha256 "%s"' % ('ab' * 32), rb)
+        self.assertIn('lmon 1.0.1', run(['git', 'log', '-1', '--format=%s'], cwd=tap).stdout)
+        r = run(['sh', './release.sh', '--brew', 'v1.0.1'], cwd=self.work, env=env, check=False)
+        self.assertIn('already at v1.0.1', r.stdout)
+        self.assertIn('no tag', run(['sh', './release.sh', '--brew', 'v9.9.9'], cwd=self.work,
+                                    check=False).stdout)
+
+    def test_release_leaves_a_tap_alone_off_github(self):
+        tap = self.make_tap()
+        self.release('patch', '--yes')          # origin is a local path, not GitHub
+        with open(os.path.join(tap, 'Formula', 'lmon.rb')) as f:
+            self.assertIn('v1.0.0.tar.gz', f.read())
+
     def test_refusals(self):
         with open(os.path.join(self.work, 'CHANGELOG.md'), 'a') as f:
             f.write('dirty\n')

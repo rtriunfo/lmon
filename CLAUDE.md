@@ -14,6 +14,7 @@ python3 build.py OUT [BUILD]             # bundle the zipapp (reproducible bytes
 ./install.sh                             # build + install to ~/.local/bin/lmon
 ./release.sh patch|minor|major --yes     # bump, changelog, commit, tag, push, GitHub release
 ./release.sh --github vX.Y.Z             # (re)publish the GitHub release for an existing tag
+./release.sh --brew vX.Y.Z               # (re)point the Homebrew formula at an existing tag
 ```
 
 ## Hard rules
@@ -43,7 +44,8 @@ python3 build.py OUT [BUILD]             # bundle the zipapp (reproducible bytes
 - Add a line under `## [Unreleased]` in CHANGELOG.md for each user-visible change. `release.sh` turns that section into the release notes, both in the changelog and on GitHub.
 - When behaviour, a panel, a source or the layout rules change, update README.md and lmon-spec.md in the same change.
 - Versions follow semver, and the version lives in `src/lmon/__init__.py` (`VERSION`). Cut releases only from a clean, up-to-date `main` with `release.sh`; don't tag by hand. After releasing, run `./install.sh` to update this machine.
-- The repo is private (github.com/rtriunfo/lmon). Releases carry the built `lmon` as an asset.
+- The repo is public (github.com/rtriunfo/lmon). Releases carry the built `lmon` as an asset.
+- Homebrew: the tap is github.com/rtriunfo/homebrew-lmon, checked out at `../homebrew-lmon`. `release.sh` bumps `Formula/lmon.rb` (url + sha256) after each release; `./release.sh --brew vX.Y.Z` redoes it. The formula builds with `build.py` and swaps the zipapp shebang for brew's Python, byte-wise. Check formula changes with `brew audit --strict rtriunfo/lmon/lmon` and `brew test rtriunfo/lmon/lmon`.
 
 ## Machine this is developed on
 

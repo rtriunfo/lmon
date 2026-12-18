@@ -1,13 +1,15 @@
 #!/bin/sh
 # release.sh - cut a new lmon release: bump VERSION in src/lmon/__init__.py,
 # update CHANGELOG.md, commit, tag vX.Y.Z, push, and publish a GitHub release
-# (notes from the changelog, the built lmon attached) when gh is logged in.
+# (notes from the changelog, the built lmon attached) when gh is logged in, and
+# bump the Homebrew formula when a tap checkout is next to this one.
 #
 #   ./release.sh patch          1.0.0 -> 1.0.1
 #   ./release.sh minor          1.0.0 -> 1.1.0
 #   ./release.sh major          1.0.0 -> 2.0.0
 #   ./release.sh 1.4.0          an exact version
 #   ./release.sh --github v1.2.0  publish the GitHub release for an existing tag
+#   ./release.sh --brew v1.2.0    update the Homebrew tap's formula for a tag
 #
 # Release notes come from the "## [Unreleased]" section of CHANGELOG.md. If
 # that section is empty, the commit subjects since the last tag are used.
@@ -16,12 +18,15 @@ usage() {
     cat <<EOF
 usage: ./release.sh patch|minor|major|X.Y.Z [--dry-run] [--yes] [--no-push]
        ./release.sh --github vX.Y.Z
+       ./release.sh --brew vX.Y.Z
 
   --dry-run  show what would happen and change nothing
   --yes      don't open the editor or ask for confirmation
   --no-push  commit and tag locally, but don't push
   --github   only publish the GitHub release for an already pushed tag,
              with that version's CHANGELOG.md section as notes
+  --brew     only point the Homebrew formula in the tap checkout
+             (\$LMON_TAP, default ../homebrew-lmon) at an existing tag
 EOF
 }
 
@@ -32,11 +37,15 @@ die() {
 
 # gh_release TAG VERSION NOTES_FILE - publish a GitHub release for a pushed tag,
 # with the built zipapp attached as "lmon". Skipped (with a hint) without gh.
-gh_release() {
+on_github() {
     case $(git remote get-url origin 2>/dev/null) in
-        *github.com[:/]*) ;;
-        *) echo "origin is not on GitHub; no GitHub release"; return 0 ;;
+        *github.com[:/]*) return 0 ;;
+        *) return 1 ;;
     esac
+}
+
+gh_release() {
+    on_github || { echo "origin is not on GitHub; no GitHub release"; return 0; }
     if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
         echo "gh not installed or not logged in; skipped the GitHub release"
         echo "  (later: gh release create $1 --title 'lmon $2' --notes-file <notes>)"
@@ -71,6 +80,54 @@ github_only() {
     gh_release "$tag" "$ver" "$notes"
 }
 
+# update_tap TAG VERSION - point the Homebrew formula at the new tag. The tap is
+# a checkout of rtriunfo/homebrew-lmon at $LMON_TAP (default ../homebrew-lmon);
+# without one this does nothing. LMON_TARBALL_SHA skips the download (tests).
+update_tap() {
+    tap=${LMON_TAP:-../homebrew-lmon}
+    formula=$tap/Formula/lmon.rb
+    if [ ! -f "$formula" ]; then
+        [ -z "${LMON_TAP:-}" ] || echo "no $formula; skipped the Homebrew formula"
+        return 0
+    fi
+    if git -C "$tap" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+        git -C "$tap" pull -q --ff-only || { echo "git pull in $tap failed; formula not updated"; return 0; }
+    fi
+    old=$(sed -n 's/^ *url "\(.*\)"$/\1/p' "$formula")
+    case $old in
+        */archive/refs/tags/*.tar.gz) url=${old%/*}/$1.tar.gz ;;
+        *) echo "no tag tarball url line in $formula; formula not updated"; return 0 ;;
+    esac
+    sha=${LMON_TARBALL_SHA:-}
+    if [ -z "$sha" ]; then
+        tgz=$(mktemp)
+        if ! curl -fsSL -o "$tgz" "$url"; then
+            rm -f "$tgz"; echo "couldn't download $url; formula not updated"; return 0
+        fi
+        sha=$(sha256sum "$tgz" | cut -d' ' -f1); rm -f "$tgz"
+    fi
+    sed -e "s#^\( *url \)\".*\"\$#\1\"$url\"#" -e "s#^\( *sha256 \)\"[0-9a-f]*\"\$#\1\"$sha\"#" \
+        "$formula" > "$formula.tmp" && mv "$formula.tmp" "$formula"
+    if git -C "$tap" diff --quiet; then
+        echo "Homebrew formula already at $1"; return 0
+    fi
+    git -C "$tap" commit -q -am "lmon $2"
+    if git -C "$tap" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+        git -C "$tap" push -q && echo "updated the Homebrew formula to $1 and pushed the tap" \
+            || echo "updated the Homebrew formula to $1; pushing the tap failed"
+    else
+        echo "updated the Homebrew formula to $1 (tap has no upstream; not pushed)"
+    fi
+}
+
+# brew_only vX.Y.Z - update the Homebrew formula for an existing tag.
+brew_only() {
+    set -eu
+    cd "$(dirname "$0")"
+    git rev-parse -q --verify "refs/tags/$1" >/dev/null || die "no tag $1"
+    LMON_TAP=${LMON_TAP:-../homebrew-lmon} update_tap "$1" "${1#v}"
+}
+
 main() {
     set -eu
     bump=
@@ -87,6 +144,9 @@ main() {
             --github)
                 [ $# -ge 2 ] || { usage >&2; exit 2; }
                 github_only "$2"; exit $? ;;
+            --brew)
+                [ $# -ge 2 ] || { usage >&2; exit 2; }
+                brew_only "$2"; exit $? ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 2 ;;
         esac
@@ -204,6 +264,7 @@ EOF
         git push -q --follow-tags origin main
         echo "pushed to origin"
         gh_release "$tag" "$new" "$notes"
+        if on_github; then update_tap "$tag" "$new"; fi
     else
         echo "not pushed; run: git push --follow-tags"
     fi
