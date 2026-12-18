@@ -111,7 +111,9 @@ update_tap() {
     if git -C "$tap" diff --quiet; then
         echo "Homebrew formula already at $1"; return 0
     fi
-    git -C "$tap" commit -q -am "lmon $2"
+    git -C "$tap" commit -q -am "lmon $2" || {
+        echo "committing in $tap failed (git identity?); fix it, then: ./release.sh --brew $1"
+        git -C "$tap" checkout -q -- Formula/lmon.rb; return 0; }
     if git -C "$tap" rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
         git -C "$tap" push -q && echo "updated the Homebrew formula to $1 and pushed the tap" \
             || echo "updated the Homebrew formula to $1; pushing the tap failed"
