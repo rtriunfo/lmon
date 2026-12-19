@@ -47,6 +47,29 @@ class GridTest(unittest.TestCase):
         self.assertIsNotNone(grid(54, 7, 8))
 
 
+class WideCanvasTest(unittest.TestCase):
+    def test_wide_characters_take_two_cells(self):
+        cv = Canvas(8, 1)
+        cv.put(0, 0, '|日本|')
+        self.assertEqual(cv.ch[0][:6], ['|', '日', '', '本', '', '|'])
+        self.assertEqual(cv.text(), '|日本|  ')
+
+    def test_overwriting_half_a_wide_character_blanks_the_other_half(self):
+        cv = Canvas(6, 1)
+        cv.put(0, 0, '日本語')
+        cv.put(0, 1, 'x')        # right half of 日
+        cv.put(0, 2, 'y')        # left half of 本
+        self.assertEqual(cv.text(), ' xy 語')
+
+    def test_wide_character_at_the_right_edge(self):
+        cv = Canvas(3, 1)
+        cv.put(0, 1, '日本')
+        self.assertEqual(cv.text(), ' 日')
+        cv = Canvas(3, 1)
+        cv.put(0, 2, '日')
+        self.assertEqual(cv.text(), '   ')
+
+
 class TitleTest(unittest.TestCase):
     def draw(self, w, label, value):
         cv = Canvas(w, 1)
@@ -119,6 +142,19 @@ class SnapshotTest(FakeTestCase):
         text = render(app, 160, 50).text()
         self.assertTrue(all(len(line) == 160 for line in text.split('\n')))
         self.check('intel_160x50.txt', text)
+
+    def test_wide_process_names_keep_the_border(self):
+        def machine(root, second=False):
+            reference_machine(root, second)
+            root.proc(900, '日本語プロセス', ['x', '--title', '🎬 映画 cafe\u0301\u200d'],
+                      ticks=10 ** 6)
+        app = make_app(self.root, machine, hostname='miniserver', ncpu=2)
+        for w in (54, 38, 160):
+            lines = render(app, w, 30).text().split('\n')
+            row = [ln for ln in lines if ' 900 ' in ln][0]
+            self.assertIn('日本', row)
+            self.assertEqual(sum(2 if c in '日本語プロセス🎬映画' else 1 for c in row), w, row)
+            self.assertTrue(row.endswith('│'), row)
 
     def test_too_small(self):
         app = make_app(self.root, reference_machine)

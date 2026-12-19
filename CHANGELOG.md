@@ -10,6 +10,10 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- A bad option now says what was wrong (`lmon: bad --interval 'x'`) before the usage text.
+- The process table no longer keeps a process's old arguments after it `exec`s another program (for example `sh -c "exec ffmpeg …"`), so the TX panel's hw/sw check also sees the right command line.
+- Process names and arguments with CJK characters or emoji no longer push the rest of the row and the right border out of line, and combining marks, zero-width joiners and bidi controls are dropped.
+
 ## [1.3.1] - 2026-12-18
 
 - Homebrew installs no longer need a C compiler: each release now publishes a prebuilt bottle. The formula runs the untouched lmon zipapp through a small wrapper with Homebrew's Python.

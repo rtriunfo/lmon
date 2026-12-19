@@ -44,6 +44,15 @@ class ScanTest(FakeTestCase):
         self.root.writeb('/proc/10/cmdline', b'a\0changed\0')
         self.assertEqual(p.scan(2.0)[0][2], 'first')
 
+    def test_exec_rereads_cmdline(self):
+        # exec keeps pid and starttime; a new comm means new arguments.
+        self.root.proc(10, 'sh', ['sh', '-c', 'exec ffmpeg -hwaccel vaapi'], start=5)
+        p = Procs()
+        p.scan(1.0)
+        self.root.proc(10, 'ffmpeg', ['ffmpeg', '-hwaccel', 'vaapi'], start=5)
+        row = p.scan(2.0)[0]
+        self.assertEqual((row[1], row[2]), ('ffmpeg', '-hwaccel vaapi'))
+
     def test_vanished_and_garbage_entries_are_skipped(self):
         self.root.proc(10, 'a', ['a'])
         self.root.write('/proc/11/stat', 'garbage')

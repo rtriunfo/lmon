@@ -54,6 +54,7 @@ Graph algorithm
 6.  A sample with no value (shown as –) pushes 0 into the ring buffer.
 Number formats: bytes in 1024 steps with B/K/M/G/T suffixes; B/K/M as integers, G/T with one decimal under 100 (711M, 12.3G). Rates use the same format without /s. Percentages are integers (16%). Load has two decimals (0.01). Temperatures are integer degrees (54°), power has one decimal under 100 W (12.4W, 180W), fan RPM and GPU MHz are integers. Uptime is Xd Yh, or Xh Ym under a day.
 East Asian ambiguous-width characters (· ° … ↓ ↑) are assumed to be one column wide. CJK locales that draw them two columns wide are not supported.
+Text from the system (process names and arguments, the hostname, the GPU name) is cleaned before drawing: NFC-normalised, control characters turned into spaces, and characters that take no column (combining marks, zero-width joiners, bidi controls: Unicode categories Mn, Me, Cf) dropped. East Asian wide and fullwidth characters (CJK, most emoji) take two columns: the canvas gives them two cells, cutting with … counts columns and never splits one, and one that would be half off the edge, or half overwritten, becomes a space. Every row is therefore exactly the screen width.
 Rendering: draw each frame into an in-memory canvas (character plus attribute per cell), then flush runs of equal attributes to curses. Swallow the curses.error from writing the bottom-right cell. Redraw only after a new sample or a key press, never on a fixed timer.
 Core data sources
 The eight core panels read standard kernel files that exist on every Linux machine. Counters are cumulative, so each sample stores the raw values and shows the delta ÷ elapsed time measured with time.monotonic(). The first sample shows 0.
@@ -285,7 +286,7 @@ GPU
 see below
 MiB or %, green; – when none
 Parse stat from the last ), because process names can contain spaces and brackets. A process can exit between listdir and open: skip it on any OSError. Kernel threads have an empty cmdline and show their name only.
-Cost: read stat for every process each sample, but cache cmdline by (pid, starttime), where starttime is field 19 after the last ). Re-read it only for new processes, so a desktop with 1000+ processes stays within the CPU budget.
+Cost: read stat for every process each sample, but cache cmdline by (pid, starttime, comm), where starttime is field 19 after the last ). comm is part of the key because exec keeps pid and starttime but changes comm, so a process first seen before its exec (sh -c "exec ffmpeg …") gets its new arguments. Re-read it only for new processes, so a desktop with 1000+ processes stays within the CPU budget.
 GPU column sources
 The column shows one kind of figure per machine. If the machine has an NVIDIA GPU, it shows GPU memory, headed GMEM, in byte format. Otherwise it shows busy %, headed GPU%. Sorting by gpu uses that figure.
 • NVIDIA: GPU memory per process from nvmlDeviceGetComputeRunningProcesses plus nvmlDeviceGetGraphicsRunningProcesses, summed over GPUs. The nvidia-smi fallback is --query-compute-apps (see GPU sources), which misses graphics processes. Inside containers, NVIDIA may report host PIDs that don't match /proc; those show –.
