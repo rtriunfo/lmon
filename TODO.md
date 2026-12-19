@@ -50,7 +50,7 @@ committing.
 
 ## Checks for the hard rules
 
-### 4. CI on Python 3.8 and the latest Python
+### 4. ✅ CI on Python 3.8 (confirm the first run is green) and the latest Python
 - **Problem:** the repo has no CI, and this machine only has Python 3.14, so the
   "Python 3.8+" rule is never tested.
 - **Change:** add `.github/workflows/test.yml`, which runs
