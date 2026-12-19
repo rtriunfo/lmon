@@ -39,27 +39,42 @@ jobs:
     env:
       HAVE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
     steps:
+      # Fail early with a clear message, instead of a git "could not read
+      # Username" from the checkout when GitHub rejects the token.
       - name: Check the token
-        if: ${{ !inputs.dry_run && env.HAVE_TOKEN != 'true' }}
+        if: ${{ !inputs.dry_run || env.HAVE_TOKEN == 'true' }}
+        env:
+          T: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          echo "::error::Add a RELEASE_TOKEN repo secret first (see the top of release.yml)."
-          exit 1
+          if [ -z "$T" ]; then
+            echo "::error::Add a RELEASE_TOKEN repo secret first (see the top of release.yml)."
+            exit 1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" \
+                 https://api.github.com/repos/rtriunfo/homebrew-lmon)
+          case $code in
+            200) echo "RELEASE_TOKEN is accepted by GitHub" ;;
+            401) echo "::error::GitHub rejects RELEASE_TOKEN (wrong value, expired or deleted). Create a new token and set the secret again."
+                 exit 1 ;;
+            *)   echo "::error::Checking RELEASE_TOKEN failed (HTTP $code)."
+                 exit 1 ;;
+          esac
 
       # release.sh expects the tap at ../homebrew-lmon, so both repos are checked
       # out side by side in the workspace.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: lmon
           ref: main
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: rtriunfo/homebrew-lmon
           path: homebrew-lmon
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
