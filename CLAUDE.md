@@ -38,6 +38,7 @@ lmon --enable-extra|--disable-extra|--extra-status   # power + VID without root 
 - `tests/fakesys.py` builds fake `/proc` and `/sys` trees: the spec's reference box, an Intel media server with Plex (`intel_media_box`), AMD, NVIDIA, batteries and so on. `make_app(...)` wires up an `App` with fakes. Its `video_find` defaults to "none found", so tests never open real perf counters. Use `uid=0` to simulate root.
 - `tests/snapshots/*.txt` hold whole-screen renders. After a deliberate screen change, regenerate them and **read the diff** before committing. Never regenerate just to make a failure go away.
 - `test_scripts.py` runs `build.py`, `install.sh` and `release.sh` in throwaway dirs and repos. `release.sh` only talks to GitHub when origin is a github.com URL, so it stays offline in tests.
+- CI (`.github/workflows/test.yml`) runs the suite on Python 3.8 and the latest 3.x on every push and pull request, then builds the zipapp and runs `--dump`. Locally, `test_compat.py` catches syntax and typing/str features newer than 3.8.
 - Root-only tests, such as a real i915 counter, are skipped unless running as root. Claude can't run sudo, so ask the user to run, for example, `sudo python3 -m unittest discover -s tests -p test_pmu.py`.
 
 ## Workflow conventions
