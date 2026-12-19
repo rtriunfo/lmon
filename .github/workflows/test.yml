@@ -1,8 +1,18 @@
 name: test
 
+# Each change is tested once: PRs on the merge result, main on every push (that
+# includes release commits, which release.sh pushes straight to main). A branch
+# without a PR can be run by hand from the Actions tab.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to a PR cancels its older run; runs on main always finish.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
