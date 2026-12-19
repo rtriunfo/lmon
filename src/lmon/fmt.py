@@ -1,4 +1,5 @@
 """Number and text formatting shared by panels and the process table."""
+import unicodedata
 
 DASH = '–'   # – shown for a missing value
 ELL = '…'    # … marks cut text
@@ -41,13 +42,47 @@ def fmt_uptime(s):
     return '%dd %dh' % (d, h) if d else '%dh %dm' % (h, r // 60)
 
 
+ZERO_WIDTH = ('Mn', 'Me', 'Cf')   # combining marks; format characters such as ZWJ and bidi
+
+
 def clean(s):
-    """Replace control characters (newlines in argv, escapes in comm) with spaces."""
-    return s if s.isprintable() else s.translate(CTRL)
+    """Text safe to draw: control characters (newlines in argv, escapes in comm)
+    become spaces, and characters that take no cell (combining marks, ZWJ, bidi
+    controls) are dropped, so every character left is 1 or 2 cells wide."""
+    if s.isascii():
+        return s if s.isprintable() else s.translate(CTRL)
+    out = []
+    for c in unicodedata.normalize('NFC', s):
+        if unicodedata.category(c) in ZERO_WIDTH:
+            continue
+        out.append(c if c.isprintable() else ' ')
+    return ''.join(out)
+
+
+def cwidth(c):
+    """Terminal cells for one cleaned character: 2 for East Asian wide and
+    fullwidth, else 1 (ambiguous width such as · ° … counts as 1)."""
+    return 2 if c >= '\u1100' and unicodedata.east_asian_width(c) in ('W', 'F') else 1
+
+
+def swidth(s):
+    """Terminal cells for a cleaned string."""
+    return len(s) if s.isascii() else sum(cwidth(c) for c in s)
 
 
 def cut(text, width):
-    """Cut text to width, ending in … when it was too long."""
+    """Cut text to width cells, ending in … when it was too long."""
     if width <= 0:
         return ''
-    return text if len(text) <= width else text[:width - 1] + ELL
+    if text.isascii():
+        return text if len(text) <= width else text[:width - 1] + ELL
+    if swidth(text) <= width:
+        return text
+    out, used = [], 0
+    for c in text:
+        cw = cwidth(c)
+        if used + cw > width - 1:
+            break
+        out.append(c)
+        used += cw
+    return ''.join(out) + ELL

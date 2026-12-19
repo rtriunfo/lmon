@@ -137,7 +137,8 @@ def main(argv=None, out=None, err=None, app_factory=None, uid=None, sudo=None):
     err = err or sys.stderr
     try:
         o = parse_args(argv)
-    except UsageError:
+    except UsageError as e:
+        err.write('lmon: %s\n' % e)
         err.write(USAGE)
         return 2
     if o.help:

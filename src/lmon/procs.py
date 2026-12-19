@@ -32,14 +32,15 @@ def parse_cmdline(raw):
 class Procs:
     def __init__(self):
         self.prev = {}   # pid -> (starttime, ticks)
-        self.cmd = {}    # (pid, starttime) -> args; cmdline is read once per process
+        self.cmd = {}    # (pid, starttime, comm) -> args; cmdline is read once per process
+                         # (comm is in the key because exec keeps pid and starttime)
         self.t = None
         self.rows = []
 
     def scan(self, now):
         dt = now - self.t if self.t is not None else 0.0
         self.t = now
-        new, rows = {}, []
+        new, rows, live = {}, [], set()
         for d in fs.listdir('/proc'):
             if not d.isdigit():
                 continue
@@ -56,14 +57,15 @@ class Procs:
             if p is not None and p[0] == start and dt > 0:
                 cpu = max(ticks - p[1], 0) / CLK_TCK / dt * 100.0
             new[pid] = (start, ticks)
-            key = (pid, start)
+            key = (pid, start, comm)
+            live.add(key)
             args = self.cmd.get(key)
             if args is None:
                 args = self.cmd[key] = parse_cmdline(fs.rdb('/proc/%s/cmdline' % d, 4096) or b'')
             rows.append([pid, comm, args, cpu, rss, None])
         self.prev = new
         if len(self.cmd) > len(new) * 2 + 64:
-            self.cmd = {k: v for k, v in self.cmd.items() if k[0] in new and new[k[0]][0] == k[1]}
+            self.cmd = {k: v for k, v in self.cmd.items() if k in live}
         self.rows = rows
         return rows
 

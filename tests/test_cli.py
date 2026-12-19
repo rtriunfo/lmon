@@ -46,6 +46,11 @@ class MainTest(FakeTestCase):
         self.assertEqual(code, 2)
         self.assertIn('usage:', err)
 
+    def test_usage_error_says_what_was_wrong(self):
+        code, _, err = self.run_main(['--interval', 'x'])
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("lmon: bad --interval 'x'\nusage: lmon"), err)
+
     def test_list_panels(self):
         code, out, _ = self.run_main(['--list-panels'])
         self.assertEqual(code, 0)

@@ -1,28 +1,57 @@
 """Draw a frame into a character canvas: header, panel grid and process table."""
 from . import fs
 from . import panels as pn
-from .fmt import DASH, FULL, PARTS, cut, fmt_bytes, fmt_pct1, fmt_uptime, fmt_watts
+from .fmt import (DASH, FULL, PARTS, clean, cut, cwidth, fmt_bytes, fmt_pct1, fmt_uptime,
+                  fmt_watts, swidth)
 
 NO_ATTRS = {'b': 0, 'd': 0, 'g': 0, 'y': 0, 'r': 0}   # plain text, for --dump and tests
 
 
 class Canvas:
-    """Characters plus one attribute per cell; flushed to curses in runs."""
+    """Characters plus one attribute per cell; flushed to curses in runs.
+
+    A wide character (CJK, most emoji) fills two cells: itself, then '' in the
+    cell its right half covers. Text must be clean()ed, so no character is zero
+    width.
+    """
 
     def __init__(self, w, h):
         self.w, self.h = w, h
         self.ch = [[' '] * w for _ in range(h)]
         self.at = [[0] * w for _ in range(h)]
+        self.wide = [False] * h   # row holds a wide character
 
     def put(self, y, x, text, attr=0):
         if y < 0 or y >= self.h:
             return
         rc, ra = self.ch[y], self.at[y]
+        if text.isascii() and not self.wide[y]:
+            for c in text:
+                if 0 <= x < self.w:
+                    rc[x] = c
+                    ra[x] = attr
+                x += 1
+            return
         for c in text:
+            cw = cwidth(c)
+            if cw == 2 and not 0 <= x < self.w - 1:
+                c, cw = ' ', 1   # half of it would be off the canvas
             if 0 <= x < self.w:
-                rc[x] = c
-                ra[x] = attr
-            x += 1
+                self.cell(rc, ra, x, c, attr)
+                if cw == 2:
+                    self.cell(rc, ra, x + 1, '', attr)
+                    self.wide[y] = True
+            x += cw
+
+    def cell(self, rc, ra, x, c, attr):
+        """Set one cell; a wide character losing half of itself becomes a space."""
+        old = rc[x]
+        if old == '':
+            rc[x - 1] = ' '
+        elif x + 1 < self.w and rc[x + 1] == '':
+            rc[x + 1] = ' '
+        rc[x] = c
+        ra[x] = attr
 
     def text(self):
         return '\n'.join(''.join(r) for r in self.ch)
@@ -155,7 +184,7 @@ def render(app, W, H, A=NO_ATTRS):
     if g is None:
         cv.put(0, 0, cut('terminal too small', W))
         return cv
-    cv.put(0, 0, cut(header(app), W), A['b'])
+    cv.put(0, 0, cut(clean(header(app)), W), A['b'])
     for p, (y, x, h, w) in zip(panels, g.rects(len(panels))):
         draw_panel(cv, app, p, y, x, h, w, A)
     ph = H - g.bottom
@@ -230,7 +259,7 @@ def draw_procs(cv, app, y, h, W, A):
         shown = cut(comm + (' ' + args if args else ''), namew)
         cv.put(yy, x, shown[:len(comm)])
         if len(shown) > len(comm):
-            cv.put(yy, x + len(comm), shown[len(comm):], A['d'])
+            cv.put(yy, x + swidth(shown[:len(comm)]), shown[len(comm):], A['d'])
         x += namew
         vals = [fmt_pct1(r[3]), fmt_bytes(r[4])]
         if app.gpu_col:
