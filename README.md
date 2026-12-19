@@ -258,7 +258,13 @@ It does the following:
 6. Publishes a GitHub release for the tag (needs `gh` logged in), with the notes and the built `lmon` file attached. To publish or retry one for a tag that already exists, use `./release.sh --github vX.Y.Z`.
 7. Updates the Homebrew formula: if a checkout of [homebrew-lmon](https://github.com/rtriunfo/homebrew-lmon) sits next to this one (`../homebrew-lmon`, or set `LMON_TAP`), it points `Formula/lmon.rb` at the new tag's tarball and sha256, commits and pushes. If `brew` and `gh` are on this machine, it then builds a bottle, attaches it to a `lmon-X.Y.Z` release of the tap repo and adds the `bottle do` block, so installs need no compiler. To redo either step for an existing tag, use `./release.sh --brew vX.Y.Z`.
 
-Then run `./install.sh` on each machine to pick up the new version.
+Then run `./install.sh` on each machine to pick up the new version, or `brew upgrade lmon` where it came from Homebrew.
+
+### Releasing from GitHub
+
+The same release can run on GitHub instead of your machine: in the Actions tab, choose **release**, then **Run workflow**, and pick patch, minor or major. It checks out `main`, runs the tests, and runs `./release.sh <bump> --yes` with the Homebrew tap checked out next to it, so it does all seven steps above (without the editor). **Dry run** is ticked by default: it prints the new version and notes and changes nothing. Untick it to release.
+
+It needs one repo secret, `RELEASE_TOKEN`: a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to `rtriunfo/lmon` and `rtriunfo/homebrew-lmon` and **Contents: Read and write**. Add it under Settings → Secrets and variables → Actions. A dry run works without it.
 
 | Option | Effect |
 |---|---|

@@ -1,0 +1,84 @@
+name: release
+
+# Cut a release from GitHub: Actions tab -> release -> Run workflow. It runs the
+# same ./release.sh as a local release, on a fresh checkout of main, after the
+# tests pass: bump VERSION and CHANGELOG.md, commit, tag, push, publish the
+# GitHub release with the built lmon, then update the Homebrew tap's formula and
+# bottle. Start with "dry run" to see the version and notes without changing
+# anything.
+#
+# Needs the repo secret RELEASE_TOKEN: a fine-grained personal access token for
+# rtriunfo/lmon and rtriunfo/homebrew-lmon with Contents: read and write. The
+# built-in token can't push to the tap repo, and pushes made with it don't start
+# CI. A dry run works without the secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      dry_run:
+        description: Dry run (show the version and notes, change nothing)
+        type: boolean
+        default: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      HAVE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+    steps:
+      - name: Check the token
+        if: ${{ !inputs.dry_run && env.HAVE_TOKEN != 'true' }}
+        run: |
+          echo "::error::Add a RELEASE_TOKEN repo secret first (see the top of release.yml)."
+          exit 1
+
+      # release.sh expects the tap at ../homebrew-lmon, so both repos are checked
+      # out side by side in the workspace.
+      - uses: actions/checkout@v4
+        with:
+          path: lmon
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: rtriunfo/homebrew-lmon
+          path: homebrew-lmon
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Test
+        working-directory: lmon
+        run: python3 -m unittest discover -s tests
+
+      - name: Set the git identity and put brew on PATH
+        run: |
+          for d in lmon homebrew-lmon; do
+            git -C "$d" config user.name "${{ github.actor }}"
+            git -C "$d" config user.email "${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com"
+          done
+          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+
+      - name: Release
+        working-directory: lmon
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          BUMP: ${{ inputs.bump }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: ./release.sh "$BUMP" --yes $DRY

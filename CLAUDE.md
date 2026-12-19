@@ -13,6 +13,7 @@ UPDATE_SNAPSHOTS=1 python3 -m unittest discover -s tests   # regenerate screen s
 python3 build.py OUT [BUILD]             # bundle the zipapp (reproducible bytes)
 ./install.sh                             # build + install to ~/.local/bin/lmon
 ./release.sh patch|minor|major --yes     # bump, changelog, commit, tag, push, GitHub release
+# or on GitHub: Actions -> release -> Run workflow (patch|minor|major, dry run by default; needs the RELEASE_TOKEN secret)
 ./release.sh --github vX.Y.Z             # (re)publish the GitHub release for an existing tag
 ./release.sh --brew vX.Y.Z               # (re)point the Homebrew formula at an existing tag
 lmon --enable-extra|--disable-extra|--extra-status   # power + VID without root (src/lmon/access.py; re-runs itself via sudo)
