@@ -148,7 +148,10 @@ bottle_tap() {
     fi
     repo=$(git -C "$tap" remote get-url origin | sed -e 's#^git@github.com:##' -e 's#^https://github.com/##' -e 's#\.git$##')
     btap=${repo%%/*}/${repo#*/homebrew-}       # rtriunfo/homebrew-lmon -> rtriunfo/lmon
-    export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ENV_HINTS=1
+    export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1
+    # Without the API, brew clones its own homebrew/core. On GitHub's runners that
+    # copy had no python@3.15 (1.3.3 and 1.4.0 bottles failed), so use the API there.
+    [ -n "${GITHUB_ACTIONS:-}" ] || export HOMEBREW_NO_INSTALL_FROM_API=1
     brew tap "$btap" >/dev/null 2>&1 || true
     bdir=$(brew --repository "$btap")
     git -C "$bdir" pull -q --ff-only || { echo "couldn't update brew's copy of $btap; no bottle"; return 0; }

@@ -5,7 +5,8 @@ name: release
 # tests pass: bump VERSION and CHANGELOG.md, commit, tag, push, publish the
 # GitHub release with the built lmon, then update the Homebrew tap's formula and
 # bottle. Start with "dry run" to see the version and notes without changing
-# anything.
+# anything. With "Homebrew only" set to an existing tag, it only (re)publishes
+# that tag's formula and bottle, like ./release.sh --brew vX.Y.Z.
 #
 # Needs the repo secret RELEASE_TOKEN: a fine-grained personal access token for
 # rtriunfo/lmon and rtriunfo/homebrew-lmon with Contents: read and write. The
@@ -20,6 +21,10 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
+      brew_tag:
+        description: 'Homebrew only: an existing tag (vX.Y.Z) whose formula and bottle to (re)publish; leave empty to release'
+        type: string
+        default: ''
       dry_run:
         description: Dry run (show the version and notes, change nothing)
         type: boolean
@@ -103,5 +108,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BUMP: ${{ inputs.bump }}
+          BREW_TAG: ${{ inputs.brew_tag }}
           DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
-        run: ./release.sh "$BUMP" --yes $DRY
+        run: |
+          if [ -z "$BREW_TAG" ]; then
+            ./release.sh "$BUMP" --yes $DRY
+          elif [ -n "$DRY" ]; then
+            echo "dry run: would update the Homebrew formula and bottle for $BREW_TAG"
+          else
+            ./release.sh --brew "$BREW_TAG"
+          fi

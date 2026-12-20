@@ -119,6 +119,13 @@ committing.
   bottle) and builds fine on this machine's Homebrew 7.0.21. The runner's
   preinstalled Homebrew is probably too old to load it, and `release.sh` turns
   off brew's auto-update. The 1.3.3 bottle was published from this machine.
-- **Fix:** the release workflow runs `brew update` before `release.sh`.
+- **Tried:** `brew update` before `release.sh` (1.4.0): the update ran, the
+  same error came back. So it isn't an old Homebrew.
+- **Now:** in GitHub Actions, `release.sh` no longer sets
+  `HOMEBREW_NO_INSTALL_FROM_API=1`, so brew resolves `python@3.15` from its API
+  instead of a fresh homebrew/core clone. The release workflow also has a
+  "Homebrew only" input to rerun `./release.sh --brew vX.Y.Z` for an existing
+  tag, so a fix can be tried without cutting a release. Bottles for 1.3.2, 1.3.3
+  and 1.4.0 were published from this machine.
 - **Done when:** the next release run publishes the bottle itself, with no
   `./release.sh --brew` needed afterwards.
