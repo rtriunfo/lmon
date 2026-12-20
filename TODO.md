@@ -95,7 +95,7 @@ committing.
 
 ## Small things
 
-### 9. Jump to the top or bottom of the process table
+### 9. ✅ Jump to the top or bottom of the process table
 - Add `g`/Home and `G`/End. Update the keys table in the spec and README.
 
 ### 10. Filter the process table

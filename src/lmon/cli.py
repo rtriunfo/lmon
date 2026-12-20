@@ -237,6 +237,10 @@ def handle_key(app, k, curses, visible_rows):
         app.scroll += 10
     elif k == curses.KEY_PPAGE:
         app.scroll -= 10
+    elif k in (ord('g'), getattr(curses, 'KEY_HOME', None)):
+        app.scroll = 0
+    elif k in (ord('G'), getattr(curses, 'KEY_END', None)):
+        app.scroll = len(app.procs.rows)   # clamped below: the last row at the bottom
     elif k in (ord('+'), ord('=')):
         app.interval = min(app.interval + INTERVAL_STEP, INTERVAL_MAX)
     elif k == ord('-'):

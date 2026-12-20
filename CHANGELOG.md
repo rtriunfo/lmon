@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- `g` / `Home` and `G` / `End` jump to the top or bottom of the process list.
+
 ## [1.4.0] - 2026-12-20
 
 - A media server (Plex, Jellyfin, Emby) started after lmon now gets its `TX` panel straight away, instead of on the next start. A one-off `ffmpeg` doesn't add the panel. `--panels ...,tx` shows it as soon as it appears.
