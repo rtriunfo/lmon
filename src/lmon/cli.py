@@ -223,11 +223,54 @@ def init_colors(curses):
         return False
 
 
+ENTER_KEYS = (10, 13)
+BACKSPACE_KEYS = (8, 127)
+
+
+def edit_filter(app, k, curses):
+    """A key typed after /. Returns False when the key is not text editing, so
+    scrolling keys keep working while typing."""
+    if k == 27:                                    # Esc: back to the filter before /
+        app.editing, app.pending = False, b''
+        app.set_filter(app.saved_filter)
+    elif k in ENTER_KEYS or k == getattr(curses, 'KEY_ENTER', None):
+        app.editing, app.pending = False, b''
+    elif k in BACKSPACE_KEYS or k == getattr(curses, 'KEY_BACKSPACE', None):
+        app.pending = b''
+        app.set_filter(app.filter[:-1])
+    elif k == 21:                                  # Ctrl-U: clear the line
+        app.set_filter('')
+    elif 32 <= k < 127:
+        app.set_filter(app.filter + chr(k))
+    elif 128 <= k < 256:                           # one byte of a UTF-8 character
+        app.pending += bytes([k])
+        try:
+            c = app.pending.decode('utf-8')
+        except UnicodeDecodeError:
+            if len(app.pending) >= 4:
+                app.pending = b''
+            return True
+        app.pending = b''
+        if c.isprintable():
+            app.set_filter(app.filter + c)
+    else:
+        return False
+    return True
+
+
 def handle_key(app, k, curses, visible_rows):
     """Apply a key press. Returns False to quit."""
+    if app.editing and edit_filter(app, k, curses):
+        app.clamp_scroll(visible_rows)
+        return True
+    if k == 27 and app.filter:                     # Esc clears a filter before it quits
+        app.set_filter('')
+        return True
     if k in (ord('q'), ord('Q'), 27):
         return False
-    if k == ord('s'):
+    if k == ord('/'):
+        app.editing, app.saved_filter = True, app.filter
+    elif k == ord('s'):
         app.cycle_sort()
     elif k in (curses.KEY_DOWN, ord('j')):
         app.scroll += 1

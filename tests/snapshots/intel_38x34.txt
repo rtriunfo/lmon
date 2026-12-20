@@ -31,4 +31,4 @@
 │                                    │
 │                                    │
 │                                    │
-╰q quit │ s sort │ ↑↓ scroll │ -/+ 1…╯
+╰q quit │ s sort │ / filter │ -/+ 10…╯
