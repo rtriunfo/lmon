@@ -114,6 +114,7 @@ lmon --version          # print the installed version
 | `s` | Cycle the process sort: cpu, mem, gpu (when the GPU column is shown), pid |
 | `↓` / `j`, `↑` / `k` | Scroll the process list one row |
 | `PgDn`, `PgUp` | Scroll 10 rows |
+| `g` / `Home`, `G` / `End` | Jump to the top or bottom of the process list |
 | `+` or `=`, `-` | Make sampling slower or faster by 250 ms |
 
 ## Panels

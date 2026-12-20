@@ -308,6 +308,8 @@ cycle the sort key
 scroll one row
 PgDn, PgUp
 scroll 10 rows
+g / Home, G / End
+jump to the top or the bottom of the list (the last row at the bottom of the box)
 + or =, -
 + and = lengthen the sampling interval by 250 ms (slower updates); - shortens it by 250 ms. Range 250–5000 ms, default 1000
 terminal resize

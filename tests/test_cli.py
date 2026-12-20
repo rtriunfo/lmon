@@ -67,7 +67,7 @@ class MainTest(FakeTestCase):
 
 
 class FakeCurses:
-    KEY_DOWN, KEY_UP, KEY_NPAGE, KEY_PPAGE = 258, 259, 338, 339
+    KEY_DOWN, KEY_UP, KEY_NPAGE, KEY_PPAGE, KEY_HOME, KEY_END = 258, 259, 338, 339, 262, 360
 
 
 class KeysTest(FakeTestCase):
@@ -104,6 +104,13 @@ class KeysTest(FakeTestCase):
         for _ in range(50):
             self.key(FakeCurses.KEY_PPAGE)
         self.assertEqual(self.app.scroll, 0)
+
+    def test_jump_to_bottom_and_top(self):
+        for bottom, top in (('G', 'g'), (FakeCurses.KEY_END, FakeCurses.KEY_HOME)):
+            self.assertTrue(self.key(bottom))
+            self.assertEqual(self.app.scroll, 202 - 4)    # last row at the bottom of the box
+            self.assertTrue(self.key(top))
+            self.assertEqual(self.app.scroll, 0)
 
     def test_sort_change_resets_scroll(self):
         self.key('j')
