@@ -114,6 +114,11 @@ committing.
   with `./release.sh --brew v1.3.2`.
 - **Done so far:** `release.sh` prints the last 40 lines of the bottle log when
   it runs in GitHub Actions.
-- **Next:** read that log on the next release run and fix the cause. A likely
-  suspect is `HOMEBREW_NO_INSTALL_FROM_API=1` on a runner that has no local
-  homebrew/core tap.
+- **Cause (1.3.3 run):** the runner's Homebrew answered "No available formula
+  with the name python@3.15", although that formula exists (3.15.3, with a Linux
+  bottle) and builds fine on this machine's Homebrew 7.0.21. The runner's
+  preinstalled Homebrew is probably too old to load it, and `release.sh` turns
+  off brew's auto-update. The 1.3.3 bottle was published from this machine.
+- **Fix:** the release workflow runs `brew update` before `release.sh`.
+- **Done when:** the next release run publishes the bottle itself, with no
+  `./release.sh --brew` needed afterwards.
