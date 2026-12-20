@@ -24,7 +24,7 @@ lmon --enable-extra|--disable-extra|--extra-status   # power + VID without root 
 - **Use the standard library only, on Python 3.8+.** No pip dependencies and nothing newer than 3.8: no `match`, no `X | Y` or `list[int]` annotations, no `str.removeprefix`. NVIDIA goes through NVML via `ctypes`, and the i915 PMU goes through `perf_event_open` via `ctypes`.
 - **Never need root.** Sources that need root (RAPL energy, i915 perf counters, other users' `fdinfo`) must fail quietly, and their panel is then simply absent. Running as root only adds panels.
 - **Never show a missing source as 0.** Probe at start-up and leave out panels whose source can't be read. If a source stops answering while running, its panel stays and shows `–`.
-- **Read the kernel only through `fs.py`.** Use `fs.rd`, `fs.rdb`, `fs.rnum`, `fs.listdir`, `fs.readlink` and the like so tests can redirect `fs.ROOT` to a fake tree. Calling `open('/proc/…')` directly breaks the tests.
+- **Read the kernel only through `fs.py`.** Use `fs.rd`, `fs.rdb`, `fs.rnum`, `fs.listdir`, `fs.readlink` and the like so tests can redirect `fs.ROOT` to a fake tree. Calling `open('/proc/…')` directly breaks the tests, and `tests/test_fs_rule.py` fails on it; the few direct filesystem calls that don't read the kernel are listed there with their reasons.
 - **Keep it cheap.** Stay under about 2% of one core at a 1 s interval. `procs.py` caches cmdline by (pid, starttime) and rescans DRM fds every `RESCAN` samples.
 
 ## Layout of the code
