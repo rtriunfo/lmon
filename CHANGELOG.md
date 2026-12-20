@@ -10,6 +10,7 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- `/` filters the process list by name or arguments as you type. `Enter` keeps the filter and `Esc` cancels or clears it. The hint line shows `/ filter` in place of `↑↓ scroll`.
 - SWAP is left out on machines with no swap, instead of showing a constant 0%, freeing its slot for another panel. It appears if swap is turned on while lmon runs.
 
 ## [1.5.0] - 2026-12-20

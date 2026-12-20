@@ -233,13 +233,19 @@ def draw_procs(cv, app, y, h, W, A):
     rows = app.sorted_rows()
     box(cv, y, 0, h, W, A)
     t = 'proc %d ─ sort %s' % (len(rows), app.sort)
-    if len(t) <= W - 5:
+    if app.filter and not app.editing:
+        t = 'proc %d/%d ─ sort %s ─ /%s' % (len(rows), len(app.procs.rows), app.sort,
+                                            clean(app.filter))
+    if swidth(t) <= W - 5:
         cv.put(y, 2, ' ' + t + ' ', 0)
         cv.put(y, 3, 'proc', A['b'])
     else:
         cv.put(y, 1, cut(t, W - 2))
-    hint = 'q quit │ s sort │ ↑↓ scroll │ -/+ %dms' % app.interval
-    if len(hint) <= W - 5:
+    if app.editing:
+        hint = '/%s_ │ Enter keep │ Esc cancel' % clean(app.filter)
+    else:
+        hint = 'q quit │ s sort │ / filter │ -/+ %dms' % app.interval
+    if swidth(hint) <= W - 5:
         cv.put(y + h - 1, 2, ' ' + hint + ' ', 0)
     else:
         cv.put(y + h - 1, 1, cut(hint, W - 2), 0)

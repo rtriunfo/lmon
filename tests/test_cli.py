@@ -9,6 +9,7 @@ import unittest
 from fakesys import HERE, FakeTestCase, make_app, reference_machine
 from lmon import cli
 from lmon.app import App
+from lmon.render import render
 
 LAUNCHER = os.path.join(os.path.dirname(HERE), 'lmon')
 
@@ -116,6 +117,75 @@ class KeysTest(FakeTestCase):
         self.key('j')
         self.key('s')
         self.assertEqual(self.app.scroll, 0)
+
+    def type(self, text):
+        for c in text.encode('utf-8'):
+            self.assertTrue(self.key(c))
+
+    def names(self):
+        return [r[1] for r in self.app.sorted_rows()]
+
+    def test_filter_by_name_or_arguments(self):
+        self.key('/')
+        self.type('SSH')                         # case is ignored
+        self.assertEqual(self.names(), ['sshd'])
+        self.key(10)                             # Enter keeps it
+        self.assertFalse(self.app.editing)
+        self.assertEqual(self.app.filter, 'SSH')
+        self.key('/')
+        self.key(21)                             # Ctrl-U clears the line
+        self.type('.local')                      # matches the arguments
+        self.assertEqual(self.names(), ['python3'])
+
+    def test_typing_does_not_run_commands(self):
+        self.key('/')
+        self.assertTrue(self.key('q'))           # q is text while typing
+        self.assertTrue(self.key('s'))
+        self.assertEqual((self.app.filter, self.app.sort), ('qs', 'cpu'))
+
+    def test_backspace_and_esc(self):
+        self.key('/')
+        self.type('sshx')
+        self.assertEqual(self.names(), [])
+        self.key(127)
+        self.assertEqual(self.names(), ['sshd'])
+        self.key(10)
+        self.key('/')
+        self.type('zzz')
+        self.key(27)                             # Esc while typing: back to 'ssh'
+        self.assertEqual((self.app.editing, self.app.filter), (False, 'ssh'))
+        self.assertTrue(self.key(27))            # Esc clears a filter...
+        self.assertEqual(self.app.filter, '')
+        self.assertEqual(len(self.names()), 202)
+        self.assertFalse(self.key(27))           # ...and only then quits
+
+    def test_utf8_and_scrolling_while_typing(self):
+        self.key('/')
+        self.type('é')
+        self.assertEqual(self.app.filter, 'é')
+        self.key(127)
+        self.key(FakeCurses.KEY_NPAGE)           # arrows and pages still scroll
+        self.assertEqual(self.app.scroll, 10)
+        self.type('s')                           # a new filter starts at the top
+        self.assertEqual(self.app.scroll, 0)
+
+    def test_scroll_clamps_to_the_filtered_rows(self):
+        self.key('/')
+        self.type('ssh')
+        self.key(10)
+        self.key('G')
+        self.assertEqual(self.app.scroll, 0)
+
+    def test_filter_is_shown(self):
+        self.key('/')
+        self.type('ssh')
+        text = render(self.app, 54, 14).text()
+        self.assertIn('proc 1 ─ sort cpu', text)
+        self.assertIn('/ssh_ │ Enter keep │ Esc cancel', text)
+        self.key(10)
+        text = render(self.app, 54, 14).text()
+        self.assertIn('proc 1/202 ─ sort cpu ─ /ssh', text)
+        self.assertIn('q quit │ s sort │ / filter', text)
 
     def test_interval_keys(self):
         self.key('+')

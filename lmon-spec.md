@@ -25,7 +25,7 @@ The screen has three parts top to bottom: a one-line header, a grid of metric bo
 │     PID NAME                           CPU%    MEM │
 │ 2136285 btm                             2.0     6M │
 │ 2137018 python3 /home/triunfr/.local…   1.0    15M │
-╰─ q quit │ s sort │ ↑↓ scroll │ -/+ 1000ms ─────────╯
+╰─ q quit │ s sort │ / filter │ -/+ 1000ms ──────────╯
 The render shows the panel set, order, widths, title format and number formats that the rebuild must reproduce. In two places the old build breaks the rules below, and the rules win. First, its grid rows are 5 and 3 tall; the rules give 3 and 3 at 54x14. Second, its RAM bars show about 54%; 16% on 3 rows is a single ▄. Recapture this render from the rebuilt lmon (--dump 54x14) once it passes the acceptance criteria. The test suite already draws the same machine by the rules: tests/snapshots/reference_54x14.txt is the expected frame.
 Header:  one space, then <hostname> (<N> CPU · <RAM total>) · up <uptime> in bold, cut to the screen width with …. On an NVIDIA machine, append the GPU name with any leading NVIDIA and GeForce words removed: · RTX 4070. AMD and Intel GPUs have no reliable name source without lspci, so nothing is appended for them. While a battery is discharging, append its rate: · 8.4W.
 Grid
@@ -261,6 +261,7 @@ Re-probe only on start, except TX, which is also detected while running (see Med
 Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and their order exactly, ignoring priority and cap. It takes the ids from the table, plus net (netrx,nettx) and disk (diskr,diskw). On a multi-GPU machine, gpu means every GPU and gpu1 means only GPU1; the same goes for vid, vram, gputemp and gpuw. An unknown id prints the valid ids and exits with status 2. A known id whose source was not detected is skipped with a warning on stderr; it is never shown as 0. --list-panels prints the detected panels with their ids and sources and exits.
 Process table
 The process box lists every process, sorted by CPU by default. It adds a GPU column when the machine has an NVIDIA GPU, or when a scan has found at least one readable DRM client (see GPU column sources). Once shown, the column stays. A headless Intel or AMD machine therefore gets no column full of –. The title reads proc <count> ─ sort <key>, and the bottom border carries the key hints.
+Filtering: / starts typing a filter, shown in the bottom border as /<text>_ │ Enter keep │ Esc cancel. The list narrows as you type to processes whose name or arguments contain the text, case ignored, and the scroll goes back to the top. While typing, every printable key (q and s included) is text; Backspace deletes, Ctrl-U clears the line, and arrows and PgUp/PgDn still scroll. Enter keeps the filter, and Esc goes back to the filter that was set before /. With a filter kept, the title reads proc <shown>/<total> ─ sort <key> ─ /<text>, scrolling and G clamp to the shown rows, and Esc clears the filter; only an Esc with no filter quits.
 Column
 Width
 Source
@@ -301,7 +302,7 @@ Keys, CLI and testing
 Key
 Action
 q, Q, Esc
-quit
+quit (Esc first clears a process filter)
 s
 cycle the sort key
 ↓ / j, ↑ / k
@@ -310,6 +311,8 @@ PgDn, PgUp
 scroll 10 rows
 g / Home, G / End
 jump to the top or the bottom of the list (the last row at the bottom of the box)
+/
+filter the process list by name or arguments (see Filtering); Esc clears the filter before it quits
 + or =, -
 + and = lengthen the sampling interval by 250 ms (slower updates); - shortens it by 250 ms. Range 250–5000 ms, default 1000
 terminal resize

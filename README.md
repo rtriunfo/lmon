@@ -110,11 +110,12 @@ lmon --version          # print the installed version
 
 | Key | Action |
 |---|---|
-| `q`, `Q`, `Esc`, `Ctrl-C` | Quit |
+| `q`, `Q`, `Esc`, `Ctrl-C` | Quit (with a filter set, `Esc` clears the filter first) |
 | `s` | Cycle the process sort: cpu, mem, gpu (when the GPU column is shown), pid |
 | `↓` / `j`, `↑` / `k` | Scroll the process list one row |
 | `PgDn`, `PgUp` | Scroll 10 rows |
 | `g` / `Home`, `G` / `End` | Jump to the top or bottom of the process list |
+| `/` | Filter the process list by name or arguments, case ignored. The list narrows as you type; `Enter` keeps the filter, `Esc` cancels. The title then shows how many processes match. |
 | `+` or `=`, `-` | Make sampling slower or faster by 250 ms |
 
 ## Panels

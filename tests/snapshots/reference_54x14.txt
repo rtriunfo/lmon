@@ -11,4 +11,4 @@
 │ 2137018 python3 /home/triunfr/.local…   1.0    15M │
 │       1 systemd splash                  0.0    12M │
 │     812 sshd                            0.0     9M │
-╰─ q quit │ s sort │ ↑↓ scroll │ -/+ 1000ms ─────────╯
+╰─ q quit │ s sort │ / filter │ -/+ 1000ms ──────────╯

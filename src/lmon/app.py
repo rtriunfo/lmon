@@ -57,6 +57,10 @@ class App:
         self.gpu_col = self.has_nvidia
         self.sort = 'cpu'
         self.scroll = 0
+        self.filter = ''        # process filter: shown rows contain it, case ignored
+        self.editing = False    # typing the filter after /
+        self.saved_filter = ''  # restored by Esc while typing
+        self.pending = b''      # bytes of a UTF-8 character still being typed
         self.fixed = None
         self.fixed_spec = None
         self.tx_src = None
@@ -173,8 +177,19 @@ class App:
         self.sort = opts[(opts.index(self.sort) + 1) % len(opts)] if self.sort in opts else 'cpu'
         self.scroll = 0
 
+    def filtered_rows(self):
+        """Process rows whose name or arguments contain the filter, case ignored."""
+        f = self.filter.lower()
+        if not f:
+            return list(self.procs.rows)
+        return [r for r in self.procs.rows if f in (r[1] + ' ' + r[2]).lower()]
+
+    def set_filter(self, text):
+        self.filter = text
+        self.scroll = 0
+
     def sorted_rows(self):
-        rows = list(self.procs.rows)
+        rows = self.filtered_rows()
         s = self.sort
         if s == 'cpu':
             rows.sort(key=lambda r: (-r[CPU], -r[MEM], r[0]))
@@ -187,4 +202,5 @@ class App:
         return rows
 
     def clamp_scroll(self, visible_rows):
-        self.scroll = max(0, min(self.scroll, max(0, len(self.procs.rows) - visible_rows)))
+        n = len(self.filtered_rows())
+        self.scroll = max(0, min(self.scroll, max(0, n - visible_rows)))

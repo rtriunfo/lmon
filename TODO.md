@@ -98,7 +98,7 @@ committing.
 ### 9. ✅ Jump to the top or bottom of the process table
 - Add `g`/Home and `G`/End. Update the keys table in the spec and README.
 
-### 10. Filter the process table
+### 10. ✅ Filter the process table
 - A `/` key to filter by name or arguments. It is a larger change: it needs text
   input in the curses loop and a mention in the hint line.
 
