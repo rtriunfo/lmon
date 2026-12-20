@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
 - `g` / `Home` and `G` / `End` jump to the top or bottom of the process list.
 
 ## [1.4.0] - 2026-12-20
@@ -69,6 +71,7 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.5.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.5.0
 [1.4.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.4.0
 [1.3.3]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.3
 [1.3.2]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.2
