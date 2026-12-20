@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
 - A media server (Plex, Jellyfin, Emby) started after lmon now gets its `TX` panel straight away, instead of on the next start. A one-off `ffmpeg` doesn't add the panel. `--panels ...,tx` shows it as soon as it appears.
 
 ## [1.3.3] - 2026-12-20
@@ -65,6 +67,7 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.4.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.4.0
 [1.3.3]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.3
 [1.3.2]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.2
 [1.3.1]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.1
