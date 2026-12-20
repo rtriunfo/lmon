@@ -23,8 +23,10 @@ class ParseTest(unittest.TestCase):
         mem = system.parse_meminfo('MemTotal: 1000 kB\nMemFree: 100 kB\n')
         self.assertAlmostEqual(system.ram_percent(mem), 90.0)
 
-    def test_swap_is_zero_without_swap(self):
-        self.assertEqual(system.swap_percent({}), 0.0)
+    def test_swap_is_none_without_swap(self):
+        self.assertIsNone(system.swap_percent({}))
+        self.assertIsNone(system.swap_percent({'SwapTotal': 0, 'SwapFree': 0}))
+        self.assertEqual(system.swap_percent({'SwapTotal': 400, 'SwapFree': 400}), 0.0)
         self.assertAlmostEqual(system.swap_percent({'SwapTotal': 400, 'SwapFree': 300}), 25.0)
 
     def test_net_counts_physical_interfaces_only(self):

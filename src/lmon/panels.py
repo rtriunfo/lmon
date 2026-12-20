@@ -54,7 +54,6 @@ def build_panels(vals, gpus, sensors, tx_src):
     v = vals
     P = [make('cpu', 'CPU', 'pct', 'cpu', source='/proc/stat'),
          make('ram', 'RAM', 'pct', 'ram', source='/proc/meminfo'),
-         make('swap', 'SWAP', 'pct', 'swap', source='/proc/meminfo'),
          make('load', 'LOAD', 'load', 'load', source='/proc/loadavg'),
          make('netrx', 'NET↓', 'rate', 'netrx', source='/proc/net/dev'),
          make('nettx', 'NET↑', 'rate', 'nettx', source='/proc/net/dev'),
@@ -79,6 +78,8 @@ def build_panels(vals, gpus, sensors, tx_src):
         if v.get('gpuw%d' % i) is not None:
             P.append(make('gpuw', 'GPU' + sfx, 'power', 'gpuw%d' % i, i,
                           v.get('gpuw%d_src' % i) or src))
+    if v.get('swap') is not None:
+        P.append(swap_panel())
     if tx_src:
         P.append(tx_panel(tx_src))
     if v.get('cputemp') is not None:
@@ -98,6 +99,11 @@ def build_panels(vals, gpus, sensors, tx_src):
     for p in P:
         set_lim(p, v)
     return P
+
+
+def swap_panel():
+    """SWAP; left out without swap, and added while running after a swapon."""
+    return make('swap', 'SWAP', 'pct', 'swap', source='/proc/meminfo')
 
 
 def tx_panel(src):
@@ -140,6 +146,9 @@ def resolve(panels, spec):
             if not hit and base == 'tx':
                 warnings.append("panel 'tx' not detected yet; it appears when a media "
                                 "server starts")
+            elif not hit and base == 'swap':
+                warnings.append("panel 'swap' not shown: this machine has no swap; it "
+                                "appears when swap is turned on")
             elif not hit:
                 warnings.append('panel %r not detected on this machine, skipped' % pid)
             out += [p for p in hit if p not in out]

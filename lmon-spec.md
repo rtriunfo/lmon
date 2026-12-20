@@ -69,7 +69,7 @@ RAM %
 (MemTotal − MemAvailable) ÷ MemTotal; fall back to MemFree
 SWAP %
 /proc/meminfo
-(SwapTotal − SwapFree) ÷ SwapTotal; 0 when there is no swap
+(SwapTotal − SwapFree) ÷ SwapTotal; no panel when SwapTotal is 0
 LOAD
 /proc/loadavg, field 0
 1-minute load, graphed against CPU count
@@ -214,7 +214,7 @@ a media server's or transcoder's command line is readable at start-up, or a medi
 12
 SWAP
 swap
-always
+SwapTotal is above 0 at start-up, or later
 4
 13
 LOAD
@@ -257,7 +257,7 @@ nvme
 an nvme hwmon exists
 5
 A machine with no GPU or sensor panels therefore gets the reference order: CPU, RAM, SWAP, LOAD, NET↓, NET↑, DISK R, DISK W. With more than one GPU, the GPU, VID, VRAM, GPU °C and GPU W entries each repeat once per GPU, in GPU order. When one priority level does not fit in the cap, keep its panels in table order until the cap is full. Example: the OptiPlex media server run with sudo has 16 panels. A wide screen at least 30 rows tall shows all of them in 4 rows. A shorter wide screen shows CPU, GPU, VID, RAM, CPU °C, CPU W, GPU W, PWR, TX, SWAP, NET↓, NET↑ (LOAD, DISK R, DISK W and FAN are dropped). On a narrow screen it shows CPU, GPU, VID, RAM, CPU °C, CPU W, NET↓, NET↑. DISK R and DISK W share priority 4 with SWAP and LOAD, so they drop out before power.
-Re-probe only on start, except TX, which is also detected while running (see Media transcodes). A source that is missing at start-up has no panel. A source that stops answering later (driver unloaded, file permission changed) keeps its panel and shows – as its value; it must never crash the app. Each tick samples the sources (core /proc panels, GPUs, sensors, the process scan, TX, per-process GPU use) separately, and an unexpected error in one, such as a kernel file in a format lmon doesn't know, only leaves that source's values missing for that tick. A failed process scan keeps the last table, and the next scan measures CPU % from the last complete one.
+Re-probe only on start, except TX, which is also detected while running (see Media transcodes), and SWAP, which is added in table order when swap is turned on while running (a --panels list that names swap shows it from then on). Swap turned off while running shows –. A source that is missing at start-up has no panel. A source that stops answering later (driver unloaded, file permission changed) keeps its panel and shows – as its value; it must never crash the app. Each tick samples the sources (core /proc panels, GPUs, sensors, the process scan, TX, per-process GPU use) separately, and an unexpected error in one, such as a kernel file in a format lmon doesn't know, only leaves that source's values missing for that tick. A failed process scan keeps the last table, and the next scan measures CPU % from the last complete one.
 Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and their order exactly, ignoring priority and cap. It takes the ids from the table, plus net (netrx,nettx) and disk (diskr,diskw). On a multi-GPU machine, gpu means every GPU and gpu1 means only GPU1; the same goes for vid, vram, gputemp and gpuw. An unknown id prints the valid ids and exits with status 2. A known id whose source was not detected is skipped with a warning on stderr; it is never shown as 0. --list-panels prints the detected panels with their ids and sources and exits.
 Process table
 The process box lists every process, sorted by CPU by default. It adds a GPU column when the machine has an NVIDIA GPU, or when a scan has found at least one readable DRM client (see GPU column sources). Once shown, the column stays. A headless Intel or AMD machine therefore gets no column full of –. The title reads proc <count> ─ sort <key>, and the bottom border carries the key hints.

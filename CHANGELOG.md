@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- SWAP is left out on machines with no swap, instead of showing a constant 0%, freeing its slot for another panel. It appears if swap is turned on while lmon runs.
+
 ## [1.5.0] - 2026-12-20
 
 - `g` / `Home` and `G` / `End` jump to the top or bottom of the process list.
