@@ -266,6 +266,8 @@ The same release can run on GitHub instead of your machine: in the Actions tab, 
 
 It needs one repo secret, `RELEASE_TOKEN`: a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to `rtriunfo/lmon` and `rtriunfo/homebrew-lmon` and **Contents: Read and write**. Add it under Settings → Secrets and variables → Actions. A dry run works without it.
 
+To redo only the Homebrew part for a tag that already exists (the same as `./release.sh --brew vX.Y.Z`), enter the tag under **Homebrew only** and untick **Dry run**.
+
 | Option | Effect |
 |---|---|
 | `--dry-run` | Show the new version and release notes, change nothing |
