@@ -39,7 +39,6 @@ class Procs:
 
     def scan(self, now):
         dt = now - self.t if self.t is not None else 0.0
-        self.t = now
         new, rows, live = {}, [], set()
         for d in fs.listdir('/proc'):
             if not d.isdigit():
@@ -63,7 +62,7 @@ class Procs:
             if args is None:
                 args = self.cmd[key] = parse_cmdline(fs.rdb('/proc/%s/cmdline' % d, 4096) or b'')
             rows.append([pid, comm, args, cpu, rss, None])
-        self.prev = new
+        self.prev, self.t = new, now   # only after a full scan, so a failed one skews nothing
         if len(self.cmd) > len(new) * 2 + 64:
             self.cmd = {k: v for k, v in self.cmd.items() if k in live}
         self.rows = rows

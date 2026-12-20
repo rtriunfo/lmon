@@ -13,6 +13,16 @@ from .system import Core
 SORTS = ('cpu', 'mem', 'gpu', 'pid')
 
 
+def guard(fn, *args):
+    """Run one source's sampling. An unexpected error, such as a kernel file in a
+    format lmon doesn't know, must not end the live view: the values that source
+    didn't set stay missing, so its panels show – until it answers again."""
+    try:
+        return fn(*args)
+    except Exception:
+        return None
+
+
 class App:
     def __init__(self, interval=1000, hostname=None, ncpu=None, uid=None,
                  clock=time.monotonic, gpu_detect=detect_gpus, start_threads=True,
@@ -67,17 +77,19 @@ class App:
         dt = now - self.last if self.last is not None else 0.0
         self.last = now
         v = {}
-        self.core.sample(dt, v)
+        guard(self.core.sample, dt, v)
         self.sample_gpus(dt, v)
-        self.sensors.sample(dt, v)
+        guard(self.sensors.sample, dt, v)
         i = self.igpu
         if i is not None and 'uncore' in v and v.get('gpuw%d' % i) is None:
             v['gpuw%d' % i] = v['uncore']
             v['gpuw%d_src' % i] = self.sensors.power.src['uncore']
-        rows = self.procs.scan(now)
+        rows = guard(self.procs.scan, now)
+        if rows is None:
+            rows = self.procs.rows   # keep the last table until the scan works again
         if self.tx_src:
-            media.sample_tx(v, rows)
-        self.sample_gpu_procs(rows, dt)
+            guard(media.sample_tx, v, rows)
+        guard(self.sample_gpu_procs, rows, dt)
         self.vals = v
         for p in self.panels:
             p.push(v.get(p.key))
