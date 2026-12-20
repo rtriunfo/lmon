@@ -85,7 +85,7 @@ committing.
   or Jellyfin started after lmon still gets a TX panel.
 - **Needs:** a decision. It would change the spec's start-up-only rule.
 
-### 8. One failing source must not end the live view
+### 8. ✅ One failing source must not end the live view
 - **Problem:** `App.tick` catches exceptions for each GPU, but not for `Core`,
   `Sensors` or `Procs`. A malformed kernel file raises inside the curses loop and
   ends lmon.
@@ -105,3 +105,15 @@ committing.
 ### 11. Document per-process GPU% over 100
 - DRM fdinfo busy time is summed over engines, so one process can show more than
   100%. Say so in README and the spec, or cap the value (decide which).
+
+## Release follow-ups
+
+### 12. Homebrew bottle in the GitHub release workflow
+- **Problem:** the 1.3.2 release run built everything but the bottle, and the
+  log was lost with the runner. The bottle was then published from this machine
+  with `./release.sh --brew v1.3.2`.
+- **Done so far:** `release.sh` prints the last 40 lines of the bottle log when
+  it runs in GitHub Actions.
+- **Next:** read that log on the next release run and fix the cause. A likely
+  suspect is `HOMEBREW_NO_INSTALL_FROM_API=1` on a runner that has no local
+  homebrew/core tap.

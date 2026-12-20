@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- An unexpected error in one source (for example a kernel file in a format lmon doesn't know) no longer ends lmon: that source's panels show `–` until it answers again, and a failed process scan keeps the last table.
+
 ## [1.3.2] - 2026-12-19
 
 - A bad option now says what was wrong (`lmon: bad --interval 'x'`) before the usage text.
