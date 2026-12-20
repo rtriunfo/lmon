@@ -78,7 +78,7 @@ committing.
   under 30 rows, or more than 16 panels).
 - **Needs:** a decision, then spec, README, snapshot and changelog updates.
 
-### 7. Re-probe for a media server while running
+### 7. ✅ Re-probe for a media server while running
 - **Now:** TX is detected only at start-up. The spec says so on purpose: "re-probe
   only on start".
 - **Proposal:** re-run `media.detect_tx` every N ticks until it is found, so Plex

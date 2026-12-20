@@ -32,10 +32,15 @@ def tx_summary(kinds):
     return 'cp' if kinds else ''
 
 
-def detect_tx(rows):
-    """Describe the media server or transcoder whose command line is readable, else None."""
+def detect_tx(rows, servers_only=False):
+    """Describe the media server or transcoder whose command line is readable, else None.
+
+    servers_only: look for a media server alone. lmon uses it while running, so a
+    one-off ffmpeg on a desktop doesn't add a TX panel for the rest of the session.
+    """
+    names = MEDIA_SERVERS if servers_only else MEDIA_SERVERS + TRANSCODERS
     for r in rows:
-        if r[1] in MEDIA_SERVERS or r[1] in TRANSCODERS:
+        if r[1] in names:
             if fs.rdb('/proc/%d/cmdline' % r[0], 64):
                 return '%s (pid %d), /proc/<pid>/cmdline' % (r[1], r[0])
     return None
