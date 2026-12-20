@@ -159,6 +159,11 @@ bottle_tap() {
                 --root-url="https://github.com/$repo/releases/download/lmon-$1" "$btap/lmon" \
                 </dev/null >>"$work/log" 2>&1); then
         echo "building the Homebrew bottle failed (log: $work/log); installs will build from source"
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then   # the runner's /tmp is gone after the run
+            echo "---- last 40 lines of the bottle log:"
+            tail -n 40 "$work/log"
+        fi
+        echo "retry from a machine with brew: ./release.sh --brew v$1"
         return 0
     fi
     built=$(ls "$work"/lmon--"$1".*.bottle.tar.gz)
