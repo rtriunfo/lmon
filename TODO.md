@@ -61,7 +61,7 @@ committing.
   does.
 - **Done when:** the workflow passes on GitHub for both versions.
 
-### 5. Check the "only through fs.py" rule
+### 5. ✅ Check the "only through fs.py" rule
 - **Problem:** nothing stops code from reading `/proc` or `/sys` directly.
 - **Change:** add a test that searches `src/lmon/` (except `fs.py`, and `access.py`
   if it needs to) for `open(` calls and `'/proc` / `'/sys` paths that don't go
