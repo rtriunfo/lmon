@@ -132,7 +132,7 @@ lmon --version          # print the installed version
 | `gpuw` | GPU W | the GPU reports power | hwmon or NVML; integrated Intel: RAPL `uncore` |
 | `pwr` | PWR | RAPL is readable | RAPL `psys`, else `package` + `dram`: the chip and memory, not wall power |
 | `tx` | TX | a media server (Plex, Jellyfin, Emby) is visible | process command lines |
-| `swap` | SWAP % | always | `/proc/meminfo` |
+| `swap` | SWAP % | the machine has swap (also added when swap is turned on later) | `/proc/meminfo` |
 | `load` | LOAD | always | `/proc/loadavg` |
 | `netrx`, `nettx` | NET↓, NET↑ | always | `/proc/net/dev`, physical interfaces only |
 | `diskr`, `diskw` | DISK R, DISK W | always | `/proc/diskstats`, whole disks only |

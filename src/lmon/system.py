@@ -54,7 +54,7 @@ def ram_percent(mem):
 
 def swap_percent(mem):
     total, free = mem.get('SwapTotal', 0), mem.get('SwapFree', 0)
-    return 100.0 * (total - free) / total if total else 0.0
+    return 100.0 * (total - free) / total if total else None   # None: no swap
 
 
 def parse_netdev(text):

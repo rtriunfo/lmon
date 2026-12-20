@@ -71,7 +71,7 @@ committing.
 
 ## Behaviour (decide first)
 
-### 6. Hide SWAP when there is no swap
+### 6. ✅ Hide SWAP when there is no swap
 - **Now:** SWAP shows 0% when `SwapTotal` is 0, which the spec states on purpose.
 - **Proposal:** leave the panel out when there is no swap at start-up, like other
   missing sources. This only matters when the cap is reached (under 44 columns,
@@ -108,7 +108,7 @@ committing.
 
 ## Release follow-ups
 
-### 12. Homebrew bottle in the GitHub release workflow
+### 12. ✅ Homebrew bottle in the GitHub release workflow
 - **Problem:** the 1.3.2 release run built everything but the bottle, and the
   log was lost with the runner. The bottle was then published from this machine
   with `./release.sh --brew v1.3.2`.

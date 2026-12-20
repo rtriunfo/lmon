@@ -101,6 +101,45 @@ class LateMediaServerTest(FakeTestCase):
         self.assertEqual([p.id for p in app.panels].count('tx'), 1)
 
 
+def no_swap_machine(root, second=False):
+    reference_machine(root, second)
+    root.meminfo(1000, avail_kb=800)
+
+
+class NoSwapTest(FakeTestCase):
+    def no_swap(self):
+        self.root.meminfo(1000, avail_kb=800)
+
+    def tick(self, app):
+        app.tick(now=app.clock.advance(1.0))
+
+    def test_no_swap_leaves_the_panel_out(self):
+        app = make_app(self.root, no_swap_machine)
+        self.assertNotIn('swap', [p.id for p in app.panels])
+        self.assertNotIn('SWAP', render(app, 54, 30).text())
+
+    def test_swapon_while_running_adds_it(self):
+        app = make_app(self.root, no_swap_machine)
+        self.assertEqual(app.set_fixed('cpu,swap'),
+                         ["panel 'swap' not shown: this machine has no swap; it appears "
+                          "when swap is turned on"])
+        self.tick(app)
+        self.root.meminfo(1000, avail_kb=800, swap_total_kb=400, swap_free_kb=300)
+        self.tick(app)
+        self.assertEqual([p.id for p in app.panels].count('swap'), 1)
+        self.assertEqual([p.id for p in app.visible_panels(54, 30)], ['cpu', 'swap'])
+        self.assertAlmostEqual(app.vals['swap'], 25.0)
+        self.tick(app)
+        self.assertEqual([p.id for p in app.panels].count('swap'), 1)
+
+    def test_swapoff_while_running_shows_a_dash(self):
+        app = make_app(self.root, reference_machine)
+        self.no_swap()
+        self.tick(app)
+        swap = [p for p in app.panels if p.id == 'swap'][0]
+        self.assertIsNone(swap.val)
+
+
 class FailedScanTest(FakeTestCase):
     def test_failed_scan_does_not_skew_the_next_cpu_percent(self):
         self.root.proc(10, 'worker', ['worker'], ticks=100)

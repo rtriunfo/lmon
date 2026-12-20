@@ -98,6 +98,9 @@ class App:
                 self.add_panel(pn.tx_panel(self.tx_src))
         if self.tx_src:
             guard(media.sample_tx, v, rows)
+        if self.started and v.get('swap') is not None and not any(
+                p.id == 'swap' for p in self.panels):
+            self.add_panel(pn.swap_panel())   # swap turned on after lmon started
         guard(self.sample_gpu_procs, rows, dt)
         self.vals = v
         for p in self.panels:
