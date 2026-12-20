@@ -1,7 +1,8 @@
 """App.tick: one failing source must not end the live view."""
 from unittest import mock
 
-from fakesys import CLK_TCK, FakeTestCase, intel_media_box, make_app, reference_machine
+from fakesys import (CLK_TCK, PLEX_HW_ARGS, FakeTestCase, intel_media_box, make_app,
+                     reference_machine)
 from lmon import procs
 from lmon.procs import Procs
 from lmon.render import render
@@ -52,6 +53,52 @@ class SourceErrorTest(FakeTestCase):
         with mock.patch('lmon.system.Core.sample', boom):
             app = make_app(self.root, reference_machine)
         self.assertIsNone(app.vals.get('cpu'))
+
+
+class LateMediaServerTest(FakeTestCase):
+    PLEX = '/usr/lib/plexmediaserver/Plex Media Server'
+
+    def tick(self, app):
+        app.tick(now=app.clock.advance(1.0))
+
+    def test_server_started_later_adds_the_tx_panel(self):
+        app = make_app(self.root, reference_machine, hostname='miniserver')
+        self.assertNotIn('tx', [p.id for p in app.panels])
+        self.tick(app)
+        self.assertNotIn('tx', [p.id for p in app.panels])
+        self.root.proc(5343, 'Plex Media Serv', [self.PLEX])
+        self.root.proc(9000, 'Plex Transcoder', ['Plex Transcoder'] + PLEX_HW_ARGS)
+        self.tick(app)
+        ids = [p.id for p in app.panels]
+        self.assertEqual(ids, ['cpu', 'ram', 'tx', 'swap', 'load', 'netrx', 'nettx',
+                               'diskr', 'diskw'])                    # in table order
+        tx = app.panels[2]
+        self.assertIn('Plex Media Serv (pid 5343)', tx.source)
+        self.assertEqual((tx.val, app.vals['tx_sfx']), (1, 'hw'))   # sampled the same tick
+        self.assertIn('TX 1 hw', render(app, 54, 30).text())
+        self.tick(app)
+        self.assertEqual([p.id for p in app.panels].count('tx'), 1)
+
+    def test_a_one_off_ffmpeg_does_not(self):
+        app = make_app(self.root, reference_machine)
+        self.root.proc(700, 'ffmpeg', ['ffmpeg', '-i', 'a.mkv', 'b.mp4'])
+        self.tick(app)
+        self.assertNotIn('tx', [p.id for p in app.panels])
+
+    def test_panels_list_shows_it_when_it_appears(self):
+        app = make_app(self.root, reference_machine)
+        warnings = app.set_fixed('cpu,tx')
+        self.assertEqual(warnings, ["panel 'tx' not detected yet; it appears when a "
+                                    "media server starts"])
+        self.assertEqual([p.id for p in app.visible_panels(54, 30)], ['cpu'])
+        self.root.proc(5343, 'jellyfin', ['/usr/lib/jellyfin/bin/jellyfin'])
+        self.tick(app)
+        self.assertEqual([p.id for p in app.visible_panels(54, 30)], ['cpu', 'tx'])
+
+    def test_present_at_start_up_is_not_added_twice(self):
+        app = make_app(self.root, intel_media_box, ncpu=12)
+        self.tick(app)
+        self.assertEqual([p.id for p in app.panels].count('tx'), 1)
 
 
 class FailedScanTest(FakeTestCase):

@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- A media server (Plex, Jellyfin, Emby) started after lmon now gets its `TX` panel straight away, instead of on the next start. A one-off `ffmpeg` doesn't add the panel. `--panels ...,tx` shows it as soon as it appears.
+
 ## [1.3.3] - 2026-12-20
 
 - An unexpected error in one source (for example a kernel file in a format lmon doesn't know) no longer ends lmon: that source's panels show `–` until it answers again, and a failed process scan keeps the last table.

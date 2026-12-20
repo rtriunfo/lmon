@@ -80,7 +80,7 @@ def build_panels(vals, gpus, sensors, tx_src):
             P.append(make('gpuw', 'GPU' + sfx, 'power', 'gpuw%d' % i, i,
                           v.get('gpuw%d_src' % i) or src))
     if tx_src:
-        P.append(make('tx', 'TX', 'tx', 'tx', source=tx_src))
+        P.append(tx_panel(tx_src))
     if v.get('cputemp') is not None:
         P.append(make('cputemp', 'CPU', 'temp', 'cputemp', source=sensors.cputemp_src))
     if v.get('cpuw') is not None:
@@ -98,6 +98,11 @@ def build_panels(vals, gpus, sensors, tx_src):
     for p in P:
         set_lim(p, v)
     return P
+
+
+def tx_panel(src):
+    """The TX panel; also added while running when a media server starts."""
+    return make('tx', 'TX', 'tx', 'tx', source=src)
 
 
 TALL = 30   # rows: from this height a wide screen gets a 4th row of boxes
@@ -132,7 +137,10 @@ def resolve(panels, spec):
             if base not in PANEL_IDS:
                 raise UnknownPanel(raw)
             hit = [p for p in panels if p.id == base and (idx is None or p.gi == idx)]
-            if not hit:
+            if not hit and base == 'tx':
+                warnings.append("panel 'tx' not detected yet; it appears when a media "
+                                "server starts")
+            elif not hit:
                 warnings.append('panel %r not detected on this machine, skipped' % pid)
             out += [p for p in hit if p not in out]
     return out, warnings

@@ -195,7 +195,7 @@ The process table lists every process with PID, name and arguments, CPU % and me
 
 - lmon never needs root. Sources that need root, such as power and the Intel video engines, are skipped unless you run `lmon --enable-extra` once or run lmon with sudo (see above).
 - Sampling uses under 2% of one core at the default 1 s interval. Most of that is the kernel producing `/proc/<pid>/stat` for the process table.
-- A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for sources at start-up, so restart it to pick up new hardware or a media server started later.
+- A sensor that stops answering while lmon runs keeps its panel and shows `–`. lmon only probes for hardware at start-up, so restart it to pick up new hardware. A media server (Plex, Jellyfin, Emby) started after lmon gets its `TX` panel as soon as it appears.
 - The design and data sources are described in detail in [lmon-spec.md](lmon-spec.md).
 
 ## Development

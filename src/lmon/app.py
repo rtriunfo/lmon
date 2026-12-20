@@ -58,8 +58,10 @@ class App:
         self.sort = 'cpu'
         self.scroll = 0
         self.fixed = None
+        self.fixed_spec = None
         self.tx_src = None
         self.panels = []
+        self.started = False
         self.tick()
         self.tx_src = media.detect_tx(self.procs.rows)
         if self.tx_src:
@@ -67,6 +69,7 @@ class App:
         self.panels = pn.build_panels(self.vals, self.gpus, self.sensors, self.tx_src)
         for p in self.panels:
             p.push(self.vals.get(p.key))
+        self.started = True
 
     @property
     def memtotal(self):
@@ -87,6 +90,12 @@ class App:
         rows = guard(self.procs.scan, now)
         if rows is None:
             rows = self.procs.rows   # keep the last table until the scan works again
+        if not self.tx_src and self.started:
+            # A media server started after lmon: add the TX panel. Only names are
+            # compared until one matches, so this costs next to nothing per tick.
+            self.tx_src = guard(media.detect_tx, rows, True)
+            if self.tx_src:
+                self.add_panel(pn.tx_panel(self.tx_src))
         if self.tx_src:
             guard(media.sample_tx, v, rows)
         guard(self.sample_gpu_procs, rows, dt)
@@ -141,7 +150,16 @@ class App:
     def set_fixed(self, spec):
         """Apply --panels. Returns warnings; raises panels.UnknownPanel."""
         self.fixed, warnings = pn.resolve(self.panels, spec)
+        self.fixed_spec = spec
         return warnings
+
+    def add_panel(self, p):
+        """A panel whose source appeared while running, placed in table order. A
+        --panels list that names it shows it too."""
+        self.panels.append(p)
+        self.panels.sort(key=lambda q: (q.order, q.gi))
+        if self.fixed_spec is not None:
+            self.fixed = pn.resolve(self.panels, self.fixed_spec)[0]
 
     # ---- process table
     def sort_options(self):
