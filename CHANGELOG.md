@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-21
+
 - README: explain why a process's GPU % can pass 100% on Intel and AMD (busy time is added up across GPU engines).
 - `/` filters the process list by name or arguments as you type. `Enter` keeps the filter and `Esc` cancels or clears it. The hint line shows `/ filter` in place of `↑↓ scroll`.
 - SWAP is left out on machines with no swap, instead of showing a constant 0%, freeing its slot for another panel. It appears if swap is turned on while lmon runs.
@@ -75,6 +77,7 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.6.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.6.0
 [1.5.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.5.0
 [1.4.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.4.0
 [1.3.3]: https://github.com/rtriunfo/lmon/releases/tag/v1.3.3
