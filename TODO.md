@@ -102,9 +102,10 @@ committing.
 - A `/` key to filter by name or arguments. It is a larger change: it needs text
   input in the curses loop and a mention in the hint line.
 
-### 11. Document per-process GPU% over 100
+### 11. ✅ Document per-process GPU% over 100
 - DRM fdinfo busy time is summed over engines, so one process can show more than
   100%. Say so in README and the spec, or cap the value (decide which).
+- **Decided:** document it, keep the summed value.
 
 ## Release follow-ups
 

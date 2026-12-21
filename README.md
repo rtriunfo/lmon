@@ -191,7 +191,7 @@ Use a root-owned copy rather than `sudo ~/.local/bin/lmon` or the Homebrew one. 
 
 ### Process table
 
-The process table lists every process with PID, name and arguments, CPU % and memory, sorted by CPU by default. A GPU column is added on NVIDIA machines (GPU memory per process) or when lmon finds a process using the GPU (busy %). GPU usage is only visible for your own processes; others show `–`, unless lmon runs as root.
+The process table lists every process with PID, name and arguments, CPU % and memory, sorted by CPU by default. A GPU column is added on NVIDIA machines (GPU memory per process) or when lmon finds a process using the GPU (busy %). On Intel and AMD, busy % adds up the time a process keeps each GPU engine busy (render, video, copy and so on), so a process using several engines at once can show more than 100%, much as CPU % can in `top` on a multi-core machine. A Plex transcode keeping the render engine 90% busy and the video engine 80% busy shows 170%. GPU usage is only visible for your own processes; others show `–`, unless lmon runs as root.
 
 ## Notes
 
