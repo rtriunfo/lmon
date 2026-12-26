@@ -47,4 +47,4 @@
 │                                                    │
 │                                                    │
 │                                                    │
-╰─ q quit │ s sort │ / filter │ -/+ 1000ms ──────────╯
+╰─ q quit │ s sort │ / filter │ p hide │ -/+ 1000ms ─╯

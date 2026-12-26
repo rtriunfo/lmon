@@ -57,6 +57,7 @@ class App:
         self.gpu_col = self.has_nvidia
         self.sort = 'cpu'
         self.scroll = 0
+        self.show_procs = True  # p hides the process table
         self.filter = ''        # process filter: shown rows contain it, case ignored
         self.editing = False    # typing the filter after /
         self.saved_filter = ''  # restored by Esc while typing

@@ -116,6 +116,7 @@ lmon --version          # print the installed version
 | `PgDn`, `PgUp` | Scroll 10 rows |
 | `g` / `Home`, `G` / `End` | Jump to the top or bottom of the process list |
 | `/` | Filter the process list by name or arguments, case ignored. The list narrows as you type; `Enter` keeps the filter, `Esc` cancels. The title then shows how many processes match. |
+| `p`, `P` | Hide the process list so the graphs fill the screen, or bring it back. Sort, filter and scroll position are kept. While it is hidden, `s` and the scroll keys do nothing, `/` brings it back, and `Esc` quits. |
 | `+` or `=`, `-` | Make sampling slower or faster by 250 ms |
 
 ## Panels

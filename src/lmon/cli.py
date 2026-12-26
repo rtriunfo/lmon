@@ -263,13 +263,22 @@ def handle_key(app, k, curses, visible_rows):
     if app.editing and edit_filter(app, k, curses):
         app.clamp_scroll(visible_rows)
         return True
-    if k == 27 and app.filter:                     # Esc clears a filter before it quits
+    if k == 27 and app.filter and app.show_procs:  # Esc clears a filter before it quits
         app.set_filter('')
         return True
     if k in (ord('q'), ord('Q'), 27):
         return False
     if k == ord('/'):
+        app.show_procs = True                      # never type into a hidden list
         app.editing, app.saved_filter = True, app.filter
+    elif k in (ord('p'), ord('P')):
+        app.show_procs = not app.show_procs
+    elif k in (ord('+'), ord('=')):
+        app.interval = min(app.interval + INTERVAL_STEP, INTERVAL_MAX)
+    elif k == ord('-'):
+        app.interval = max(app.interval - INTERVAL_STEP, INTERVAL_MIN)
+    elif not app.show_procs:
+        return True                                # the rest act on the process list
     elif k == ord('s'):
         app.cycle_sort()
     elif k in (curses.KEY_DOWN, ord('j')):
@@ -284,10 +293,6 @@ def handle_key(app, k, curses, visible_rows):
         app.scroll = 0
     elif k in (ord('G'), getattr(curses, 'KEY_END', None)):
         app.scroll = len(app.procs.rows)   # clamped below: the last row at the bottom
-    elif k in (ord('+'), ord('=')):
-        app.interval = min(app.interval + INTERVAL_STEP, INTERVAL_MAX)
-    elif k == ord('-'):
-        app.interval = max(app.interval - INTERVAL_STEP, INTERVAL_MIN)
     app.clamp_scroll(visible_rows)
     return True
 

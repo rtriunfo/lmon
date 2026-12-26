@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+- `p` or `P` hides the process list, and the graphs grow to fill the screen. Press it again to bring the list back with the same sort, filter and scroll position. The hint line shows `p hide`.
+
 ## [1.6.0] - 2026-12-21
 
 - README: explain why a process's GPU % can pass 100% on Intel and AMD (busy time is added up across GPU engines).

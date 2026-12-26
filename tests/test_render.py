@@ -37,6 +37,14 @@ class GridTest(unittest.TestCase):
         self.assertEqual(grid(54, 30, 16).heights, [5, 5, 5, 4])
         self.assertEqual(grid(38, 34, 8).heights, [4, 4, 4, 4])     # narrow: still half
 
+    def test_without_processes_the_boxes_leave_one_hint_row(self):
+        g = grid(54, 30, 8, procs=False)
+        self.assertEqual((g.heights, g.bottom), ([14, 14], 29))
+        self.assertEqual(grid(54, 30, 16, procs=False).heights, [7, 7, 7, 7])
+        self.assertEqual(grid(38, 34, 8, procs=False).heights, [8, 8, 8, 8])
+        self.assertEqual(grid(54, 7, 8, procs=False).bottom, 7)     # exact fit: no hint row
+        self.assertIsNone(grid(54, 6, 8, procs=False))
+
     def test_short_last_row_is_left_aligned(self):
         rects = grid(54, 30, 11).rects(11)
         self.assertEqual([r[1] for r in rects[8:]], [0, 14, 28])
@@ -142,6 +150,18 @@ class SnapshotTest(FakeTestCase):
         text = render(app, 160, 50).text()
         self.assertTrue(all(len(line) == 160 for line in text.split('\n')))
         self.check('intel_160x50.txt', text)
+
+    def test_processes_hidden_54x30(self):
+        app = make_app(self.root, intel_media_box, hostname='mediabox', ncpu=12,
+                       transcodes=[PLEX_HW_ARGS])
+        app.show_procs = False
+        self.check('intel_hidden_54x30.txt', render(app, 54, 30).text())
+
+    def test_processes_hidden_exact_fit_has_no_hint(self):
+        app = make_app(self.root, reference_machine)
+        app.show_procs = False
+        last = render(app, 54, 7).text().split('\n')[-1]
+        self.assertTrue(last.startswith('╰') and last.endswith('╯'), last)
 
     def test_wide_process_names_keep_the_border(self):
         def machine(root, second=False):

@@ -187,6 +187,51 @@ class KeysTest(FakeTestCase):
         self.assertIn('proc 1/202 ─ sort cpu ─ /ssh', text)
         self.assertIn('q quit │ s sort │ / filter', text)
 
+    def test_p_hides_and_restores_the_list(self):
+        for k in ('p', 'P'):
+            self.assertTrue(self.key(k))
+            self.assertFalse(self.app.show_procs)
+            text = render(self.app, 54, 14).text()
+            self.assertNotIn('PID', text)
+            self.assertIn('q quit │ p processes │ -/+ 1000ms', text)
+            self.assertTrue(self.key(k, 0))
+            self.assertTrue(self.app.show_procs)
+            self.assertIn('PID', render(self.app, 54, 14).text())
+
+    def test_p_is_text_while_filtering(self):
+        self.key('/')
+        self.type('pP')
+        self.assertEqual((self.app.filter, self.app.show_procs), ('pP', True))
+
+    def test_hiding_keeps_sort_filter_and_scroll(self):
+        self.key('s')
+        self.key('/')
+        self.type('k')
+        self.key(10)
+        self.key('j')
+        before = (self.app.sort, self.app.filter, self.app.scroll)
+        self.assertEqual(before, ('mem', 'k', 1))
+        self.key('p')
+        for k in ('s', 'j', 'k', 'g', 'G', FakeCurses.KEY_NPAGE, FakeCurses.KEY_PPAGE,
+                  FakeCurses.KEY_HOME, FakeCurses.KEY_END):
+            self.assertTrue(self.key(k, 0))
+        self.key('+', 0)                         # the interval keys still work
+        self.assertEqual(self.app.interval, 1250)
+        self.key('p', 0)
+        self.assertEqual((self.app.sort, self.app.filter, self.app.scroll), before)
+
+    def test_slash_brings_the_list_back(self):
+        self.key('p')
+        self.key('/', 0)
+        self.assertTrue(self.app.show_procs and self.app.editing)
+
+    def test_esc_quits_while_hidden_with_a_filter(self):
+        self.key('/')
+        self.type('ssh')
+        self.key(10)
+        self.key('p')
+        self.assertFalse(self.key(27, 0))
+
     def test_interval_keys(self):
         self.key('+')
         self.key('=')

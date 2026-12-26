@@ -25,13 +25,13 @@ The screen has three parts top to bottom: a one-line header, a grid of metric bo
 │     PID NAME                           CPU%    MEM │
 │ 2136285 btm                             2.0     6M │
 │ 2137018 python3 /home/triunfr/.local…   1.0    15M │
-╰─ q quit │ s sort │ / filter │ -/+ 1000ms ──────────╯
+╰─ q quit │ s sort │ / filter │ p hide │ -/+ 1000ms ─╯
 The render shows the panel set, order, widths, title format and number formats that the rebuild must reproduce. In two places the old build breaks the rules below, and the rules win. First, its grid rows are 5 and 3 tall; the rules give 3 and 3 at 54x14. Second, its RAM bars show about 54%; 16% on 3 rows is a single ▄. Recapture this render from the rebuilt lmon (--dump 54x14) once it passes the acceptance criteria. The test suite already draws the same machine by the rules: tests/snapshots/reference_54x14.txt is the expected frame.
 Header:  one space, then <hostname> (<N> CPU · <RAM total>) · up <uptime> in bold, cut to the screen width with …. On an NVIDIA machine, append the GPU name with any leading NVIDIA and GeForce words removed: · RTX 4070. AMD and Intel GPUs have no reliable name source without lspci, so nothing is appended for them. While a battery is discharging, append its rate: · 8.4W.
 Grid
 • Boxes per row: 4 when the width is at least 44 columns, otherwise 2. The panel count is variable (see Panel auto-detection); a short last row is left-aligned.
 • Widths split the screen evenly; the leftover columns go to the leftmost boxes.
-• The grid height is half the rows below the header, rounded down, but never less than 3 rows per grid row. With 4 boxes per row and 4 or more grid rows, it is two thirds instead, so the boxes keep the height they have with 3 rows and the process box gives up the space. Grid rows split that height evenly, and the leftover rows go to the top grid rows. The process box gets the rest and is drawn only if it has 4 or more rows.
+• The grid height is half the rows below the header, rounded down, but never less than 3 rows per grid row. With 4 boxes per row and 4 or more grid rows, it is two thirds instead, so the boxes keep the height they have with 3 rows and the process box gives up the space. Grid rows split that height evenly, and the leftover rows go to the top grid rows. The process box gets the rest and is drawn only if it has 4 or more rows. With the process list hidden (see Hiding), the grid takes every row below the header except the last, which holds the key hints; if the boxes need that row for their 3-row minimum, the hints are left out.
 • If the terminal is narrower than 20 columns, or has fewer rows than 1 + 3 × grid rows, draw only the line "terminal too small" (cut to the width) until it is resized.
 • Borders use rounded corners ╭╮╰╯ with ─│, drawn dim.
 Box title sits on the top border as ╭─ LABEL value ─…╮, with the label bold and the value coloured. If LABEL value is longer than box width − 5 (interior width − 3), drop the padding and start right after the corner: ╭LABEL value──╮. If it is longer than box width − 2, cut it with ….
@@ -262,6 +262,7 @@ Command-line override: --panels cpu,gpu,ram,cputemp,netrx sets the panels and th
 Process table
 The process box lists every process, sorted by CPU by default. It adds a GPU column when the machine has an NVIDIA GPU, or when a scan has found at least one readable DRM client (see GPU column sources). Once shown, the column stays. A headless Intel or AMD machine therefore gets no column full of –. The title reads proc <count> ─ sort <key>, and the bottom border carries the key hints.
 Filtering: / starts typing a filter, shown in the bottom border as /<text>_ │ Enter keep │ Esc cancel. The list narrows as you type to processes whose name or arguments contain the text, case ignored, and the scroll goes back to the top. While typing, every printable key (q and s included) is text; Backspace deletes, Ctrl-U clears the line, and arrows and PgUp/PgDn still scroll. Enter keeps the filter, and Esc goes back to the filter that was set before /. With a filter kept, the title reads proc <shown>/<total> ─ sort <key> ─ /<text>, scrolling and G clamp to the shown rows, and Esc clears the filter; only an Esc with no filter quits.
+Hiding: p or P hides the process box and the same panels grow to fill the screen (see Grid). The bottom row then reads q quit │ p processes │ -/+ <interval>ms. Sort, filter and scroll position are kept for when the list returns. While hidden, s and the scroll keys do nothing, / brings the list back and starts typing a filter, and Esc quits even with a filter kept. The process scan keeps running, because TX needs it and the list must be current when it returns. The list is always shown at start-up.
 Column
 Width
 Source
@@ -302,7 +303,7 @@ Keys, CLI and testing
 Key
 Action
 q, Q, Esc
-quit (Esc first clears a process filter)
+quit (Esc first clears a process filter, unless the list is hidden)
 s
 cycle the sort key
 ↓ / j, ↑ / k
@@ -313,6 +314,8 @@ g / Home, G / End
 jump to the top or the bottom of the list (the last row at the bottom of the box)
 /
 filter the process list by name or arguments (see Filtering); Esc clears the filter before it quits
+p, P
+hide the process list or bring it back (see Hiding)
 + or =, -
 + and = lengthen the sampling interval by 250 ms (slower updates); - shortens it by 250 ms. Range 250–5000 ms, default 1000
 terminal resize

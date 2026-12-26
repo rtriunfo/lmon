@@ -96,8 +96,9 @@ class Grid:
         return out
 
 
-def grid(W, H, n):
-    """Lay out n boxes on a W x H screen, or None if it is too small."""
+def grid(W, H, n, procs=True):
+    """Lay out n boxes on a W x H screen, or None if it is too small. Without the
+    process table the boxes take everything but the header and a hint row."""
     per = 4 if W >= 44 else 2
     nrows = (n + per - 1) // per
     if W < 20 or H < 1 + 3 * nrows:
@@ -107,6 +108,8 @@ def grid(W, H, n):
     # The grid gets half the screen. A 4th row of 4 boxes takes two thirds, so the
     # boxes keep their size and the process table gives up the space.
     share = (H - 1) * 2 // 3 if per == 4 and nrows >= 4 else (H - 1) // 2
+    if not procs:
+        share = H - 2
     gh = max(share, 3 * nrows) if nrows else 0
     heights = []
     if nrows:
@@ -180,7 +183,7 @@ def render(app, W, H, A=NO_ATTRS):
     if W <= 0 or H <= 0:
         return cv
     panels = app.visible_panels(W, H)
-    g = grid(W, H, len(panels))
+    g = grid(W, H, len(panels), app.show_procs)
     if g is None:
         cv.put(0, 0, cut('terminal too small', W))
         return cv
@@ -188,7 +191,10 @@ def render(app, W, H, A=NO_ATTRS):
     for p, (y, x, h, w) in zip(panels, g.rects(len(panels))):
         draw_panel(cv, app, p, y, x, h, w, A)
     ph = H - g.bottom
-    if ph >= 4:
+    if not app.show_procs:
+        if ph > 0:
+            cv.put(H - 1, 0, cut(' q quit │ p processes │ -/+ %dms' % app.interval, W))
+    elif ph >= 4:
         draw_procs(cv, app, g.bottom, ph, W, A)
     return cv
 
@@ -211,7 +217,7 @@ def draw_panel(cv, app, p, y, x, h, w, A):
 
 
 def proc_rows_visible(app, H, W):
-    g = grid(W, H, len(app.visible_panels(W, H)))
+    g = grid(W, H, len(app.visible_panels(W, H)), app.show_procs)
     return max(H - g.bottom - 3, 0) if g else 0
 
 
@@ -244,7 +250,7 @@ def draw_procs(cv, app, y, h, W, A):
     if app.editing:
         hint = '/%s_ │ Enter keep │ Esc cancel' % clean(app.filter)
     else:
-        hint = 'q quit │ s sort │ / filter │ -/+ %dms' % app.interval
+        hint = 'q quit │ s sort │ / filter │ p hide │ -/+ %dms' % app.interval
     if swidth(hint) <= W - 5:
         cv.put(y + h - 1, 2, ' ' + hint + ' ', 0)
     else:
