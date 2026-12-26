@@ -10,6 +10,8 @@ Note changes under **Unreleased** as you make them. `./release.sh` turns that se
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-26
+
 - `p` or `P` hides the process list, and the graphs grow to fill the screen. Press it again to bring the list back with the same sort, filter and scroll position. The hint line shows `p hide`.
 
 ## [1.6.0] - 2026-12-21
@@ -79,6 +81,7 @@ First release, built from `lmon-spec.md`.
 - Flags: `--interval`, `--panels`, `--list-panels`, `--dump` and `--version`.
 - `install.sh` to install, update (`--pull`) and uninstall. It stamps the git commit into the installed copy.
 
+[1.7.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.7.0
 [1.6.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.6.0
 [1.5.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.5.0
 [1.4.0]: https://github.com/rtriunfo/lmon/releases/tag/v1.4.0
